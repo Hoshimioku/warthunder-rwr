@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File build_apk.ps1
 产物：`android/app/build/outputs/apk/debug/app-debug.apk`（Gradle）
 或 `dist/RWR-debug.apk`（手动脚本，debug 签名，可直接 `adb install`）。
 
-> 国内网络如果 gradlew 下载 Gradle 很慢，可把 android/gradle/wrapper/gradle-wrapper.properties 里的
+> 国内网络如果 gradlew 下载 Gradle 很慢，可把 android/gradle/wrapper/gradle-wrapper.properties 里的
 > distributionUrl 临时换成 https://mirrors.cloud.tencent.com/gradle/gradle-7.6.4-bin.zip。
 
 ### 安装
