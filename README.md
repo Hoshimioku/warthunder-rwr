@@ -37,6 +37,7 @@ APK 输出在 `dist/RWR-debug.apk`。
 - 目录：`android/`，包名 `com.hoshimioku.rwr`，minSdk 26（Android 8.0+）/ targetSdk 33。
 - 单 Activity 全屏 WebView（沉浸式、保持亮屏、允许音频自动播放），加载 `assets/index.html`（即网页版单文件）。
 - 构建环境：JDK 11+、Android SDK Platform 33、Build-Tools 33.0.2。
+- **已构建 APK**：[RWR-debug.apk](https://github.com/Hoshimioku/warthunder-rwr/releases/download/v1.0-debug/RWR-debug.apk)（33,657 bytes，debug 签名，可直接 `adb install`；SHA256 `20020563D1A34CB1E18D00914BA2AFB977B4AC6CF1BBEBAD2771E9DE630A5815`）
 
 ### 构建 APK
 
