@@ -1,0 +1,1859 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RWR · 雷达告警接收器</title>
+<style>
+:root{
+  --bg:#030604;
+  --bg2:#050b07;
+  --panel:rgba(6,16,10,.78);
+  --panel2:rgba(8,22,13,.92);
+  --green:#46ff6e;
+  --green-bright:#a9ffc9;
+  --green-dim:rgba(70,255,110,.34);
+  --green-faint:rgba(70,255,110,.10);
+  --green-line:rgba(70,255,110,.22);
+  --green-glow:rgba(70,255,110,.55);
+  --amber:#ffd479;
+  --red:#ff7d6b;
+  --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  --ui:"Bahnschrift","Segoe UI","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{
+  margin:0;background:var(--bg);color:#c9ffdd;font-family:var(--ui);
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(1100px 640px at 16% -12%,rgba(70,255,110,.10),transparent 62%),
+    radial-gradient(900px 620px at 100% 108%,rgba(70,255,110,.055),transparent 60%),
+    linear-gradient(180deg,#050a06 0%,#030604 62%,#020402 100%);
+}
+body::after{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.55;
+  background-image:
+    linear-gradient(rgba(70,255,110,.030) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(70,255,110,.030) 1px,transparent 1px);
+  background-size:44px 44px;
+  -webkit-mask-image:radial-gradient(circle at 50% 38%,#000 0%,transparent 76%);
+  mask-image:radial-gradient(circle at 50% 38%,#000 0%,transparent 76%);
+}
+
+.grain{
+  position:fixed;inset:-50%;z-index:60;pointer-events:none;opacity:.03;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  animation:grainShift 1.2s steps(3) infinite;
+}
+@keyframes grainShift{0%{transform:translate(0,0)}33%{transform:translate(-2%,1%)}66%{transform:translate(1%,-2%)}100%{transform:translate(0,0)}}
+
+.scanlines{
+  position:fixed;inset:0;z-index:61;pointer-events:none;opacity:.2;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,.18) 2px,rgba(0,0,0,.18) 4px);
+  mix-blend-mode:multiply;
+}
+.scanlines::after{
+  content:"";position:absolute;left:0;right:0;height:120px;
+  background:linear-gradient(180deg,transparent,rgba(70,255,110,.035),transparent);
+  animation:sweep 7.5s linear infinite;
+}
+@keyframes sweep{0%{top:-140px}100%{top:100%}}
+
+
+.topbar{
+  position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:24px;
+  padding:16px 30px 14px;border-bottom:1px solid var(--green-line);
+  background:linear-gradient(180deg,rgba(5,13,8,.92),rgba(5,13,8,.38));
+  backdrop-filter:blur(7px);
+}
+.brand{display:flex;align-items:center;gap:16px;min-width:0}
+.logo{
+  flex:0 0 auto;width:56px;height:56px;display:grid;place-items:center;border:1.5px solid var(--green);
+  border-radius:7px;color:var(--green);font:700 17px/1 var(--mono);letter-spacing:1px;
+  background:rgba(70,255,110,.06);
+  box-shadow:0 0 16px var(--green-glow),inset 0 0 16px rgba(70,255,110,.22);
+  text-shadow:0 0 9px var(--green-glow);
+}
+.titles{min-width:0}
+h1{
+  margin:0;font-size:22px;font-weight:600;letter-spacing:3px;color:#e2ffee;white-space:nowrap;
+  text-shadow:0 0 14px rgba(70,255,110,.42);
+}
+h1 .en{
+  margin-left:10px;font:400 9.5px/1 var(--mono);letter-spacing:3px;color:var(--green-dim);
+  vertical-align:middle;
+}
+.topbar-right{display:flex;align-items:center;gap:18px;flex:0 0 auto}
+.status-pill{
+  display:flex;align-items:center;gap:9px;padding:9px 15px;border:1px solid var(--green-line);
+  border-radius:999px;font:11px/1 var(--mono);letter-spacing:1.4px;color:var(--green);
+  background:rgba(70,255,110,.045);white-space:nowrap;
+}
+.status-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 2.2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.utc{font:12px/1 var(--mono);color:rgba(200,255,220,.8);letter-spacing:1px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.utc-l{font-size:8.5px;color:var(--green-dim);letter-spacing:2px}
+
+
+main{
+  position:relative;z-index:2;display:grid;grid-template-columns:minmax(0,1.32fr) minmax(350px,.68fr);
+  gap:20px;max-width:1560px;margin:0 auto;padding:20px 30px 10px;align-items:start;
+}
+.stage{
+  position:relative;border:1px solid var(--green-line);border-radius:10px;overflow:hidden;
+  padding:14px 18px 10px;
+  background:
+    radial-gradient(720px 520px at 50% 34%,rgba(70,255,110,.05),transparent 68%),
+    linear-gradient(180deg,rgba(7,18,11,.62),rgba(3,7,5,.88));
+  box-shadow:0 24px 70px rgba(0,0,0,.62),inset 0 0 70px rgba(70,255,110,.025);
+}
+.stage::before,.stage::after{
+  content:"";position:absolute;width:20px;height:20px;border:1px solid rgba(70,255,110,.5);pointer-events:none;
+}
+.stage::before{left:8px;top:8px;border-right:0;border-bottom:0}
+.stage::after{right:8px;bottom:8px;border-left:0;border-top:0}
+.stage-head{
+  display:flex;justify-content:space-between;gap:16px;padding-bottom:8px;
+  border-bottom:1px dashed rgba(70,255,110,.14);
+  font:10.5px/1 var(--mono);letter-spacing:2.2px;color:var(--green-dim);
+}
+#variantTag{color:var(--green);text-shadow:0 0 10px rgba(70,255,110,.35)}
+.crt{position:relative;width:min(100%,730px);margin:4px auto 0}
+#rwr{
+  display:block;width:100%;height:auto;
+  filter:
+    drop-shadow(0 0 .8px rgba(70,255,110,.6))
+    drop-shadow(0 0 4px rgba(70,255,110,.26))
+    drop-shadow(0 0 13px rgba(70,255,110,.10));
+}
+.crt-glass{
+  position:absolute;inset:0;pointer-events:none;border-radius:10px;
+  background:radial-gradient(ellipse at 50% 44%,rgba(0,0,0,0) 52%,rgba(0,0,0,.32) 100%);
+  box-shadow:inset 0 0 90px rgba(0,0,0,.55);
+}
+
+
+
+.console{display:flex;flex-direction:column;gap:15px;min-width:0}
+.panel{
+  position:relative;border:1px solid var(--green-line);border-radius:8px;padding:13px 15px 15px;
+  background:var(--panel);
+  box-shadow:inset 0 0 40px rgba(70,255,110,.02),0 10px 30px rgba(0,0,0,.35);
+}
+.panel h2{
+  display:flex;align-items:center;gap:9px;margin:0 0 12px;
+  font:600 13px/1 var(--ui);letter-spacing:2.4px;color:#dcffe9;
+}
+.panel h2::before{content:"";width:3px;height:14px;background:var(--green);box-shadow:0 0 9px var(--green)}
+.panel h2 .en{margin-left:auto;font:400 9px/1 var(--mono);letter-spacing:2.4px;color:var(--green-dim)}
+.btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-grid.two{grid-template-columns:1fr 1fr}
+.btn-grid.three{grid-template-columns:1fr 1fr 1fr}
+button.key{
+  appearance:none;cursor:pointer;text-align:left;border:1px solid var(--green-line);border-radius:5px;
+  padding:9px 10px 8px;color:#b9ffd0;font-family:var(--mono);
+  background:linear-gradient(180deg,rgba(70,255,110,.055),rgba(70,255,110,.012));
+  transition:border-color .16s,box-shadow .16s,background .16s,color .16s;
+  position:relative;overflow:hidden;
+}
+button.key:hover{border-color:rgba(70,255,110,.62);color:#eefff5;box-shadow:0 0 14px rgba(70,255,110,.16),inset 0 0 14px rgba(70,255,110,.07)}
+button.key:active{transform:translateY(1px)}
+button.key:focus-visible{outline:1px solid var(--green);outline-offset:2px}
+button.key .k{display:block;font-size:12.5px;letter-spacing:.4px;white-space:nowrap}
+button.key .d{display:block;margin-top:4px;font-size:9.5px;letter-spacing:.6px;color:rgba(150,255,195,.42);white-space:nowrap}
+button.key.active{
+  border-color:var(--green);
+  background:linear-gradient(180deg,rgba(70,255,110,.22),rgba(70,255,110,.07));
+  box-shadow:0 0 18px rgba(70,255,110,.32),inset 0 0 16px rgba(70,255,110,.16);
+  color:#f2fff8;
+}
+button.key.active .d{color:rgba(205,255,225,.72)}
+button.key.active::after{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--green);
+  box-shadow:0 0 10px var(--green);
+}
+button.key.on{border-color:rgba(70,255,110,.55);box-shadow:inset 0 0 16px rgba(70,255,110,.10)}
+button.key.on .d{color:var(--green)}
+.audio-row{
+  display:flex;align-items:center;gap:9px;margin:12px 2px 0;
+  font:10.5px/1.4 var(--mono);color:rgba(160,255,200,.45);letter-spacing:.6px;
+}
+.led{width:6px;height:6px;border-radius:50%;background:rgba(70,255,110,.25);flex:0 0 auto}
+.led.on{background:var(--green);box-shadow:0 0 9px var(--green);animation:pulse 1.4s infinite}
+.scope-wrap{
+  position:relative;margin-top:12px;border:1px solid rgba(70,255,110,.18);border-radius:4px;
+  overflow:hidden;background:#010403;
+}
+#scope{display:block;width:100%;height:auto}
+.scope-label{position:absolute;left:7px;top:6px;font:8.5px/1 var(--mono);letter-spacing:1.6px;color:rgba(70,255,110,.38);pointer-events:none}
+
+
+.threat-list{margin-top:12px;display:flex;flex-direction:column;gap:6px;max-height:238px;overflow:auto;padding-right:2px}
+.threat-list::-webkit-scrollbar{width:6px}
+.threat-list::-webkit-scrollbar-thumb{background:rgba(70,255,110,.25);border-radius:3px}
+.threat-list::-webkit-scrollbar-track{background:rgba(70,255,110,.04)}
+.trow{
+  display:grid;grid-template-columns:86px minmax(0,1fr) auto;gap:9px;align-items:center;
+  padding:7px 9px;border:1px solid rgba(70,255,110,.12);border-radius:4px;
+  background:rgba(70,255,110,.025);font:11px/1.2 var(--mono);
+  animation:rowIn .3s ease-out;
+}
+@keyframes rowIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
+.trow .brg{color:var(--green);letter-spacing:.6px;white-space:nowrap}
+.trow .mid{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .code{color:#eafff3;font-weight:700;letter-spacing:.8px}
+.trow .nm{color:rgba(170,255,205,.42);font-size:9.5px;margin-left:5px}
+.trow .st{font-size:9.5px;letter-spacing:.8px;padding:3px 6px;border:1px solid currentColor;border-radius:3px;white-space:nowrap}
+.trow .st.search{color:#7fe9ab}
+.trow .st.track{color:var(--amber)}
+.trow .st.launch{color:var(--red);animation:blink .55s steps(2) infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.empty{padding:16px 4px;text-align:center;font:10.5px/1.5 var(--mono);letter-spacing:1px;color:rgba(160,255,200,.32)}
+
+
+.codex{position:relative;z-index:2;max-width:1560px;margin:6px auto 0;padding:0 30px 14px}
+.codex details{border:1px solid var(--green-line);border-radius:8px;background:rgba(6,16,10,.55);padding:12px 16px}
+.codex summary{cursor:pointer;font:600 12px/1.4 var(--ui);letter-spacing:2.2px;color:#c9ffdd;list-style:none;display:flex;align-items:center;gap:10px}
+.codex summary::-webkit-details-marker{display:none}
+.codex summary::before{content:"+";font:400 15px/1 var(--mono);color:var(--green);text-shadow:0 0 8px var(--green-glow)}
+.codex details[open] summary::before{content:"−"}
+.codex-cols{display:grid;grid-template-columns:1.1fr .9fr;gap:0 34px;margin-top:14px}
+.codex-col h3{margin:0 0 8px;font:600 10.5px/1 var(--mono);letter-spacing:2.2px;color:var(--green-dim)}
+.codex table{width:100%;border-collapse:collapse;font:10.5px/1.55 var(--mono)}
+.codex td{padding:4px 6px;border-bottom:1px solid rgba(70,255,110,.07);color:rgba(180,255,210,.6);vertical-align:top}
+.codex td:first-child{color:var(--green);white-space:nowrap;width:74px;letter-spacing:.6px;text-shadow:0 0 7px rgba(70,255,110,.25)}
+
+
+@media (max-width:1160px){
+  main{grid-template-columns:1fr;padding:16px 20px 8px}
+  .crt{width:min(100%,660px)}
+  .console{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  .codex{padding-left:20px;padding-right:20px}
+  .codex-cols{grid-template-columns:1fr}
+  .panel:first-child{grid-column:1 / -1}
+  .panel:nth-child(3){grid-column:1 / -1}
+}
+@media (max-width:720px){
+  .topbar{padding:12px 14px;gap:12px}
+  .logo{width:46px;height:46px;font-size:14px}
+  h1{font-size:16px;letter-spacing:2px}
+  h1 .en{display:none}
+    .topbar-right{gap:8px}
+  .utc{display:none}
+  main{padding:12px 12px 6px}
+  .console{grid-template-columns:1fr}
+  .codex{padding-left:12px;padding-right:12px}
+}
+</style>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">RWR</div>
+    <div class="titles">
+      <h1>雷达告警接收器<span class="en">RADAR&nbsp;WARNING&nbsp;RECEIVER</span></h1>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="status-pill" id="sysPill"><span class="dot"></span><span id="sysState">SIM · STANDBY</span></div>
+    <div class="utc"><span id="utc">--:--:--</span><span class="utc-l">UTC+8</span></div>
+  </div>
+</header>
+
+<main>
+  <section class="stage" aria-label="RWR 显示器">
+    <div class="stage-head">
+      <span id="variantTag">STANDARD RWR</span>
+      <span id="threatCount">CONTACTS 00</span>
+    </div>
+    <div class="crt">
+      <canvas id="rwr" width="700" height="960" aria-label="雷达告警接收器界面"></canvas>
+      <div class="crt-glass" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <aside class="console">
+    <section class="panel">
+      <h2>RWR 界面<span class="en">DISPLAY</span></h2>
+      <div class="btn-grid" id="variantBtns">
+        <button class="key" data-variant="standard"><span class="k">标准 RWR</span><span class="d">精确方位 · 类型</span></button>
+        <button class="key" data-variant="spo15"><span class="k">SPO-15</span><span class="d">苏系 · 前半球细分</span></button>
+        <button class="key" data-variant="spo10"><span class="k">SPO-10</span><span class="d">四扇区 · 粗方位</span></button>
+        <button class="key" data-variant="spo2"><span class="k">SPO-2</span><span class="d">半指向 · 仅后方</span></button>
+        <button class="key" data-variant="tornado"><span class="k">狂风 IDS</span><span class="d">数字化 · 型号识别</span></button>
+        <button class="key" data-variant="cycle"><span class="k">轮换演示</span><span class="d">6 秒自动切换</span></button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>告警音<span class="en">AUDIO</span></h2>
+      <div class="btn-grid three" id="soundBtns">
+        <button class="key" data-sound="scan"><span class="k">扫描</span><span class="d">叮 · 间歇</span></button>
+        <button class="key" data-sound="lock"><span class="k">跟踪</span><span class="d">双音交替 · 2.2 Hz</span></button>
+        <button class="key" data-sound="launch"><span class="k">锁定</span><span class="d">双音交替 · 6.5 Hz</span></button>
+      </div>
+      <div class="btn-grid two" style="margin-top:8px">
+        <button class="key" data-sound="auto"><span class="k">自动声场</span><span class="d">随威胁联动</span></button>
+        <button class="key" id="muteBtn"><span class="k">静音</span><span class="d">M</span></button>
+      </div>
+      <div class="audio-row"><span class="led" id="audioLed"></span><span id="audioState">音频未启动</span></div>
+      <div class="scope-wrap">
+        <canvas id="scope" width="640" height="180"></canvas>
+        <div class="scope-label">SCOPE</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>威胁<span class="en">CONTACTS</span></h2>
+      <div class="btn-grid two">
+        <button class="key" id="randBtn"><span class="k">重新随机威胁</span><span class="d">R · 方位 / 类型</span></button>
+        <button class="key on" id="simBtn"><span class="k">自动演化</span><span class="d">SIM ON</span></button>
+      </div>
+      <div class="threat-list" id="threatList"></div>
+    </section>
+  </aside>
+</main>
+
+<section class="codex">
+  <details>
+    <summary>威胁类型对照</summary>
+    <div class="codex-cols">
+      <div class="codex-col">
+        <h3>常见威胁类型</h3>
+        <table id="codexCommon"></table>
+      </div>
+      <div class="codex-col">
+        <h3>特征威胁类型</h3>
+        <table id="codexSpecial"></table>
+      </div>
+    </div>
+  </details>
+</section>
+
+<script>
+'use strict';
+
+
+const TAU = Math.PI * 2;
+const D2R = Math.PI / 180;
+
+const GREEN = '#46ff6e';
+const GREEN_SOFT = 'rgba(70,255,110,.55)';
+const GREEN_DIM = 'rgba(70,255,110,.31)';
+const GREEN_FAINT = 'rgba(70,255,110,.13)';
+const GREEN_TEXT = '#deffe7';
+const GREEN_HOT = '#f2fff8';
+
+const CHANNELS = ['AI', 'PD', 'N-H', 'HAWK', 'A/D', 'CW'];
+const CHANNEL_CN = {
+  AI: '机载截击 / 火控雷达',
+  PD: '脉冲多普勒雷达',
+  'N-H': 'MIM-14 奈基-大力神',
+  HAWK: 'MIM-23 霍克',
+  'A/D': '防空系统火控雷达',
+  CW: '连续波照射'
+};
+
+
+const THREAT_DB = [
+  ['M21', '米格-21 / 歼-7', 'PD', 'air', 'J'],
+  ['M23', '米格-23 · 蓝宝石-23', 'PD', 'air', 'J'],
+  ['M29', '米格-29 · N019', 'PD', 'air', 'J'],
+  ['S34', '苏-34 · V004', 'PD', 'air', 'J'],
+  ['F4', 'F-4 鬼怪 · AN/APQ', 'PD', 'air', 'I'],
+  ['F5', 'F-5 · AN/APQ-159', 'AI', 'air', 'I'],
+  ['F14', 'F-14 · AN/AWG-9', 'PD', 'air', 'I'],
+  ['F15', 'F-15 · AN/APG-63', 'PD', 'air', 'I'],
+  ['F16', 'F-16 · AN/APG-68', 'PD', 'air', 'I'],
+  ['F18', 'F/A-18 · AN/APG-65', 'PD', 'air', 'I'],
+  ['TRF', '狂风 F.3 · AI.24', 'PD', 'air', 'I'],
+  ['HRR', '海鹞 · 蓝狐', 'PD', 'air', 'I'],
+  ['M2K', '幻影 2000 · RDY', 'PD', 'air', 'J'],
+  ['J39', 'JAS 39 · PS-05', 'PD', 'air', 'J'],
+  ['EF2K', '台风 · CAPTOR-M', 'PD', 'air', 'J'],
+  ['RFL', '阵风 · RBE2', 'PD', 'air', 'J'],
+  ['J17', 'JF-17 · KLJ-7', 'PD', 'air', 'J'],
+  ['C10', '幼狮 C10 · EL/M-2052', 'PD', 'air', 'J'],
+  ['J10', '歼-10 · KLJ-10A', 'PD', 'air', 'J'],
+  ['9K3', '道尔-M1 · HQ-17', 'A/D', 'sam', 'J'],
+  ['93', '黄蜂-AK · 9K33', 'A/D', 'sam', 'I'],
+  ['RLD', '罗兰 · AMX-30', 'A/D', 'sam', 'J'],
+  ['CRT', '响尾蛇 · ItO 90M', 'A/D', 'sam', 'J'],
+  ['2S6', '2S6 通古斯卡', 'A/D', 'sam', 'J'],
+  ['S1', '铠甲-S1 · 1RS1', 'A/D', 'sam', 'J'],
+  ['ADS', 'ADATS', 'A/D', 'sam', 'J'],
+  ['ASR', 'ASRAD-R', 'A/D', 'sam', 'J'],
+  ['S125', 'S-125 涅瓦河', 'A/D', 'sam', 'E'],
+  ['SA75', 'SA-75 德维纳河', 'A/D', 'sam', 'E'],
+  ['S75', 'S-75 杰斯纳河', 'A/D', 'sam', 'E'],
+  ['N-H', '奈基-大力神', 'N-H', 'sam', 'E'],
+  ['HAWK', 'MIM-23 霍克', 'HAWK', 'sam', 'I'],
+  ['NVL', '水面舰艇雷达', 'A/D', 'naval', 'I'],
+  ['AAA', '防空炮火控雷达', 'A/D', 'aaa', 'I'],
+  ['MSL', '主动雷达弹 · 发射告警', 'CW', 'missile', 'J'],
+  ['AI', '机载雷达扫描', 'AI', 'air', 'I'],
+  ['ATT', '攻击机 · 对地雷达', 'AI', 'air', 'I']
+];
+
+
+const CODEX_COMMON = [
+  ['PULSE', '脉冲信号'],
+  ['MPRF', '中脉冲重复频率脉冲多普勒雷达'],
+  ['HPRF', '高脉冲重复频率脉冲多普勒雷达'],
+  ['PD', '脉冲多普勒雷达'],
+  ['CW', '连续波信号'],
+  ['CW/PD', '连续波或脉冲多普勒信号'],
+  ['TWS', '边扫描边跟踪'],
+  ['AI', '机载截击雷达'],
+  ['AI R/O', '机载雷达测距仪'],
+  ['AI HI', '机载截击雷达（高频波段）'],
+  ['AI跟踪', '机载截击雷达（跟踪模式）'],
+  ['AAA', '防空炮火控雷达'],
+  ['AAA/AI', '地面防空炮火控雷达或机载截击雷达'],
+  ['AAA LO', '防空炮火控雷达（低频波段）'],
+  ['AAA跟踪', '防空炮火控雷达（跟踪模式）'],
+  ['A/D', '防空系统火控雷达'],
+  ['SAM MID', '地对空导弹系统（中频波段）'],
+  ['SAM LO', '地对空导弹系统（低频波段）'],
+  ['SAM HI', '地对空导弹系统（高频波段）'],
+  ['SAM跟踪', '地对空导弹系统（跟踪模式）'],
+  ['SAM发射', '地对空导弹系统（发射后引导模式）']
+];
+const CODEX_SPECIAL = [
+  ['N-H', 'MIM-14“奈基-大力神”地空导弹'],
+  ['HAWK', 'MIM-23“霍克”地空导弹'],
+  ['SA75', 'SA-75“德维纳河”地空导弹'],
+  ['S75', 'S-75“杰斯纳河”地空导弹'],
+  ['S125', 'S-125“涅瓦河”地空导弹']
+];
+
+const VARIANTS = {
+  standard: {
+    tag: 'STANDARD RWR · 标准型',
+  },
+  spo15: {
+    tag: 'SPO-15 · 苏系标准',
+  },
+  spo10: {
+    tag: 'SPO-10 · 四扇区',
+  },
+  spo2: {
+    tag: 'SPO-2 · 半指向',
+  },
+  tornado: {
+    tag: 'TORNADO IDS · 数字化',
+  },
+  cycle: {
+    tag: 'AUTO CYCLE · 轮换演示',
+  }
+};
+
+
+const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
+const randInt = (a, b) => Math.floor(rand(a, b + 1));
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const norm360 = a => ((a % 360) + 360) % 360;
+const bearingClock = deg => {
+  const idx = Math.round(norm360(deg) / 30) % 12;
+  return (idx === 0 ? 12 : idx) + '点钟';
+};
+
+
+const state = {
+  variant: 'standard',
+  threats: [],
+  soundMode: 'auto',
+  audioReady: false,
+  muted: false,
+  running: true,
+  cycleT: 0,
+  dirty: true,
+  autoBeep: 0
+};
+
+let threatSeq = 1;
+
+function makeThreat(overrides = {}) {
+  const row = pick(THREAT_DB);
+  const statusRoll = Math.random();
+  let status = 'search';
+  if (statusRoll > 0.86) status = 'launch';
+  else if (statusRoll > 0.66) status = 'track';
+  return Object.assign({
+    id: threatSeq++,
+    code: row[0],
+    name: row[1],
+    ch: row[2],
+    kind: row[3],
+    band: row[4],
+    bearing: rand(0, 360),
+    status,
+    strength: rand(0.35, 1),
+    age: 0,
+    life: rand(7, 15),
+    drift: rand(-0.9, 0.9)
+  }, overrides);
+}
+
+function randomizeThreats(count) {
+  const n = count || randInt(2, 4);
+  const next = [];
+  for (let i = 0; i < n; i++) {
+    const t = makeThreat();
+    
+    let tries = 0;
+    const sep = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    while (tries++ < 40 && next.some(o => sep(o.bearing, t.bearing) < 28)) {
+      t.bearing = rand(0, 360);
+    }
+    next.push(t);
+  }
+  
+  if (!next.some(t => t.status !== 'search')) next[randInt(0, next.length - 1)].status = 'track';
+  state.threats = next;
+  state.dirty = true;
+  onThreatsChanged(true);
+}
+
+function severity() {
+  const list = visibleThreats();
+  if (list.some(t => t.status === 'launch')) return 3;
+  if (list.some(t => t.status === 'track')) return 2;
+  if (list.length) return 1;
+  return 0;
+}
+
+function channelLevels() {
+  const map = {};
+  for (const t of state.threats) {
+    const lv = t.status === 'launch' ? 3 : t.status === 'track' ? 2 : 1;
+    map[t.ch] = Math.max(map[t.ch] || 0, lv);
+  }
+  return map;
+}
+
+
+const rwrCanvas = document.getElementById('rwr');
+const scopeCanvas = document.getElementById('scope');
+const ctx = rwrCanvas.getContext('2d');
+const sctx = scopeCanvas.getContext('2d');
+const CW = 700, CH = 960;      
+const CX = 350, CY = 418, R = 282;
+let DPR = 1;
+
+function setupCanvas() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  rwrCanvas.width = CW * DPR;
+  rwrCanvas.height = CH * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const sw = 640, sh = 180;
+  scopeCanvas.width = sw * DPR;
+  scopeCanvas.height = sh * DPR;
+  sctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+setupCanvas();
+
+
+function polar(r, deg) {
+  const a = deg * D2R;
+  return [CX + Math.sin(a) * r, CY - Math.cos(a) * r];
+}
+function ringArc(r, a0, a1, ccw) {
+  ctx.beginPath();
+  ctx.arc(CX, CY, r, (a0 - 90) * D2R, (a1 - 90) * D2R, !!ccw);
+}
+function line(x1, y1, x2, y2) {
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function annularSector(r0, r1, centerDeg, halfDeg, fill) {
+  const a0 = centerDeg - halfDeg, a1 = centerDeg + halfDeg;
+  ctx.beginPath();
+  ctx.arc(CX, CY, r1, (a0 - 90) * D2R, (a1 - 90) * D2R, false);
+  ctx.arc(CX, CY, r0, (a1 - 90) * D2R, (a0 - 90) * D2R, true);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+function dashedLine(x1, y1, x2, y2, dash, width, color) {
+  ctx.save();
+  ctx.setLineDash(dash);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.restore();
+}
+
+
+const ICON = [[0, -0.86], [0.24, -0.36], [0.83, 0.05], [0.83, 0.42], [0.24, 0.15],
+  [0.24, 0.48], [0.51, 0.67], [0.51, 0.80], [0.40, 0.87], [0.07, 0.80],
+  [-0.40, 0.87], [-0.51, 0.80], [-0.51, 0.67], [-0.24, 0.48], [-0.24, 0.15],
+  [-0.83, 0.42], [-0.83, 0.05], [-0.24, -0.36]];
+function drawPlane(k, color, width) {
+  ctx.save();
+  ctx.beginPath();
+  ICON.forEach(([x, y], i) => i ? ctx.lineTo(CX + x * k, CY + y * k) : ctx.moveTo(CX + x * k, CY + y * k));
+  ctx.closePath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+
+function drawRingBase() {
+  ctx.strokeStyle = 'rgba(70,255,110,.95)';
+  ctx.lineWidth = R * 0.018;
+  ctx.beginPath(); ctx.arc(CX, CY, R, 0, TAU); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(70,255,110,.8)';
+  ctx.lineWidth = R * 0.009;
+  for (let i = 0; i < 12; i++) {
+    const b = i * 30;
+    const [x1, y1] = polar(R, b);
+    const [x2, y2] = polar(R * 0.907, b);
+    line(x1, y1, x2, y2);
+  }
+}
+
+
+function drawCenter(innerRatio = 0.326) {
+  ctx.strokeStyle = 'rgba(70,255,110,.92)';
+  ctx.lineWidth = R * 0.018;
+  ctx.beginPath(); ctx.arc(CX, CY, R * innerRatio, 0, TAU); ctx.stroke();
+  drawPlane(R * innerRatio, 'rgba(70,255,110,.94)', R * 0.018);
+}
+
+
+function drawThreatArcs(bearing, alpha = 1) {
+  const [fx, fy] = polar(R * 0.92, bearing);
+  const dir = (bearing + 90) * D2R;        
+  const spans = [60, 67.5, 75];            
+  const radii = [0.079, 0.123, 0.168];     
+  
+  ctx.strokeStyle = 'rgba(0,12,5,.35)';
+  ctx.lineWidth = R * 0.038;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(fx, fy, R * radii[i], dir - spans[i] * D2R, dir + spans[i] * D2R);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = `rgba(70,255,110,${0.95 * alpha})`;
+  ctx.lineWidth = R * 0.018;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(fx, fy, R * radii[i], dir - spans[i] * D2R, dir + spans[i] * D2R);
+    ctx.stroke();
+  }
+  const [px1, py1] = polar(R * 0.87, bearing);
+  const [px2, py2] = polar(R, bearing);
+  ctx.strokeStyle = `rgba(70,255,110,${0.8 * alpha})`;
+  line(px1, py1, px2, py2);
+}
+
+
+function drawWedge(bearing, half, alpha) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  annularSector(R * 0.67, R * 0.99, bearing, half, `rgba(60,255,90,${alpha})`);
+  ctx.restore();
+}
+
+
+function drawStatusBox(text, opt = {}) {
+  const w = opt.w || R * 0.685, h = opt.h || R * 0.35;
+  const boxCx = CX, boxCy = CY - R * 1.222;
+  const x = boxCx - w / 2, y = boxCy - h / 2;
+  const alpha = opt.alpha == null ? 1 : opt.alpha;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = opt.color || 'rgba(70,255,110,.95)';
+  ctx.lineWidth = R * 0.018;
+  ctx.strokeRect(x, y, w, h);
+  ctx.font = `700 ${R * 0.185}px Bahnschrift,"Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = opt.textColor || '#62ff85';
+  ctx.fillText(text, boxCx, boxCy + R * 0.006);
+  ctx.restore();
+}
+
+
+const LABELS = [['AI', 'PD', 'N-H'], ['HAWK', 'A/D', 'CW']];
+function drawChannelLabels(levels, gate) {
+  const w = R * 0.67, h = R * 0.34;
+  const dx = R * 0.697;
+  const rowY = [CY + R * 1.235, CY + R * 1.647];
+  ctx.save();
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 3; c++) {
+      const name = LABELS[r][c];
+      const x = CX + (c - 1) * dx - w / 2;
+      const y = rowY[r] - h / 2;
+      const lv = levels[name] || 0;
+      const lit = lv > 0;
+      const flash = lv === 3 ? gate : 1;
+      ctx.strokeStyle = lit
+        ? `rgba(70,255,110,${0.95 * flash})`
+        : 'rgba(70,255,110,.22)';
+      ctx.lineWidth = lit ? R * 0.018 : R * 0.009;
+      ctx.strokeRect(x, y, w, h);
+      ctx.font = `700 ${R * 0.185 * (lit ? 1 : 0.94)}px Bahnschrift,"Microsoft YaHei",sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = lit ? `rgba(98,255,133,${flash})` : 'rgba(70,255,110,.22)';
+      ctx.fillText(name, x + w / 2, y + h / 2 + R * 0.006);
+    }
+  }
+  ctx.restore();
+}
+
+
+function drawDiamondA() {
+  const x = CX - R * 0.99, y = CY + R * 1.06;
+  const diag = R * 0.19, side = diag / Math.SQRT2;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#e4eae5';
+  ctx.fillRect(-side / 2, -side / 2, side, side);
+  ctx.strokeStyle = '#38443a';
+  ctx.lineWidth = R * 0.012;
+  ctx.strokeRect(-side / 2, -side / 2, side, side);
+  ctx.restore();
+  ctx.save();
+  ctx.fillStyle = '#1c211d';
+  ctx.font = `700 ${R * 0.13}px Bahnschrift,"Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('A', x, y + 1);
+  ctx.restore();
+}
+
+
+function statusVisual() {
+  const sev = severity();
+  const t = performance.now() / 1000;
+  const gate = (f, duty = 0.6) => (((t * f) % 1) < duty ? 1 : 0.35);
+  return {
+    sev, t,
+    blink6: gate(6, 0.6),
+    blink8: gate(8, 0.55),
+    gateSearch: gate(1.2, 0.68),
+    breathe2: 0.14 + 0.10 * (0.5 + 0.5 * Math.sin(t * TAU * 2)),
+    pulse4: 0.80 + 0.20 * (0.5 + 0.5 * Math.sin(t * TAU * 4))
+  };
+}
+
+
+function drawStandard() {
+  const v = statusVisual();
+  const list = visibleThreats();
+
+  for (const t of list) {
+    if (t.status === 'search') continue;
+    drawWedge(t.bearing, 32.5, t.status === 'launch' ? 0.30 : v.breathe2);
+  }
+  for (const t of list) {
+    if (t.status === 'search') continue;
+    const [x1, y1] = polar(R * 0.335, t.bearing);
+    const [x2, y2] = polar(R * 0.78, t.bearing);
+    const flow = (performance.now() / 1000) * (t.status === 'launch' ? 90 : 45);
+    ctx.save();
+    if (t.status === 'launch') ctx.setLineDash([]);   
+    else ctx.setLineDash([R * 0.046, R * 0.025]);
+    ctx.lineDashOffset = -flow;
+    ctx.lineWidth = R * 0.018;
+    ctx.strokeStyle = t.status === 'launch'
+      ? `rgba(70,255,110,${v.blink8})`
+      : 'rgba(70,255,110,.9)';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.restore();
+  }
+  for (const t of list) {
+    let a = 1;
+    if (t.status === 'search') a = v.gateSearch;
+    else if (t.status === 'launch') a = v.blink8;
+    drawThreatArcs(t.bearing, a);
+  }
+
+  drawRingBase();
+  drawCenter();
+  drawDiamondA();
+  drawChannelLabels(channelLevels(), v.blink6);
+
+  if (v.sev === 3) drawStatusBox('敌导弹', { alpha: v.blink6, textColor: '#ffffff' });
+  else if (v.sev === 2) drawStatusBox('敌跟踪', {});
+}
+
+function drawSpo15() {
+  const v = statusVisual();
+  const list = visibleThreats();
+
+  
+  for (const b of [-60, -30, 0, 30, 60]) {
+    const [x1, y1] = polar(R * 0.335, b);
+    const [x2, y2] = polar(R * 0.66, b);
+    ctx.save();
+    ctx.setLineDash([R * 0.02, R * 0.03]);
+    ctx.lineWidth = R * 0.008;
+    ctx.strokeStyle = 'rgba(70,255,110,.10)';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.restore();
+  }
+  for (const t of list) {
+    if (t.status === 'search') continue;
+    const [x1, y1] = polar(R * 0.335, t.bearing);
+    const [x2, y2] = polar(R * 0.78, t.bearing);
+    const flow = (performance.now() / 1000) * (t.status === 'launch' ? 90 : 45);
+    ctx.save();
+    if (t.status === 'launch') ctx.setLineDash([]);
+    else ctx.setLineDash([R * 0.046, R * 0.025]);
+    ctx.lineDashOffset = -flow;
+    ctx.lineWidth = R * 0.018;
+    ctx.strokeStyle = t.status === 'launch' ? `rgba(70,255,110,${v.blink8})` : 'rgba(70,255,110,.9)';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.restore();
+  }
+  for (const t of list) {
+    let a = 1;
+    if (t.status === 'search') a = v.gateSearch;
+    else if (t.status === 'launch') a = v.blink8;
+    drawThreatArcs(t.bearing, a);
+  }
+
+  drawRingBase();
+  drawCenter();
+  drawChannelLabels(channelLevels(), v.blink6);
+
+  if (v.sev === 3) drawStatusBox('敌导弹', { alpha: v.blink6, textColor: '#ffffff' });
+  else if (v.sev === 2) drawStatusBox('敌跟踪', {});
+}
+
+function drawSpo10() {
+  const v = statusVisual();
+  
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.beginPath();
+  ctx.arc(CX, CY, R * 0.97, 0, TAU);
+  ctx.arc(CX, CY, R * 0.66, 0, TAU, true);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(60,255,90,.28)';
+  ctx.fill();
+  ctx.restore();
+
+  
+  for (const b of [45, 135, 225, 315]) {
+    const [x1, y1] = polar(R * 0.335, b);
+    const [x2, y2] = polar(R * 0.55, b);
+    ctx.save();
+    ctx.setLineDash([R * 0.055, R * 0.019]);
+    ctx.lineWidth = R * 0.018;
+    ctx.strokeStyle = 'rgba(70,255,110,.55)';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.restore();
+  }
+
+  
+  for (const b of [45, 135, 225, 315]) {
+    drawThreatArcs(b, 0.62);
+  }
+
+  
+  
+  const sectorAlpha = [0, 0, 0, 0];
+  for (const t of visibleThreats()) {
+    const b = norm360(t.bearing);
+    const s = Math.floor(((b + 45) % 360) / 90);
+    const lv = t.status === 'launch' ? 3 : t.status === 'track' ? 2 : 1;
+    const amt = (lv === 3 ? 0.30 : lv === 2 ? 0.28 : 0.16) * (lv >= 2 ? (0.75 + 0.25 * v.blink6) : 1);
+    sectorAlpha[s] = Math.max(sectorAlpha[s], amt);
+    
+    const dEdge = Math.min((b % 90), 90 - (b % 90));
+    if (dEdge < 12) {
+      const s2 = Math.floor(((b + 45 + 90) % 360) / 90);
+      sectorAlpha[s2] = Math.max(sectorAlpha[s2], amt * 0.8);
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    if (sectorAlpha[i] <= 0) continue;
+    const centerDeg = 45 + i * 90;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    annularSector(R * 0.66, R * 0.97, centerDeg, 45, `rgba(60,255,90,${sectorAlpha[i]})`);
+    ctx.restore();
+  }
+
+  
+  for (const b of [0, 90, 180, 270]) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    annularSector(R * 0.66, R * 0.985, b, 4.75, 'rgba(60,255,90,.52)');
+    ctx.restore();
+  }
+
+  drawRingBase();
+  drawCenter();
+
+  
+  if (v.sev >= 2) drawStatusBox('敌跟踪', {});
+}
+
+function drawSpo2() {
+  const v = statusVisual();
+  
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(CX, CY, R, Math.PI, TAU, false);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,0,0,.55)';
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(CX, CY, R, Math.PI, TAU, false);
+  ctx.closePath();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(70,255,110,.05)';
+  ctx.lineWidth = 1;
+  for (let i = -R; i < R * 2; i += 26) {
+    ctx.beginPath();
+    ctx.moveTo(CX - R + i, CY - R);
+    ctx.lineTo(CX - R + i + R * 2, CY + R);
+    ctx.stroke();
+  }
+  ctx.restore();
+  dashedLine(CX - R, CY, CX + R, CY, [R * 0.04, R * 0.035], R * 0.01, 'rgba(70,255,110,.35)');
+  
+  dashedLine(CX, CY + R * 0.33, CX, CY + R, [R * 0.012, R * 0.026], R * 0.009, 'rgba(70,255,110,.22)');
+
+  const list = visibleThreats();
+  for (const t of list) {
+    drawWedge(t.bearing, 16, t.status === 'launch' ? 0.30 + 0.10 * v.blink6 : 0.14);
+  }
+  for (const t of list) {
+    drawThreatArcs(t.bearing, t.status === 'launch' ? v.blink8 : (t.status === 'search' ? v.gateSearch : 1));
+  }
+
+  drawRingBase();
+  drawCenter();
+  if (v.sev === 3) drawStatusBox('敌导弹', { alpha: v.blink6, textColor: '#ffffff' });
+}
+
+function drawTornado() {
+  const v = statusVisual();
+  drawRingBase();
+  drawCenter();
+
+  
+  const list = visibleThreats();
+  const placed = [];
+  const order = list.slice().sort((a, b) => a.strength - b.strength);
+  for (const t of order) {
+    let r = R * (0.46 + (1 - t.strength) * 0.26);
+    const fs = R * (t.code.length > 3 ? 0.138 : 0.16);
+    ctx.font = `700 ${fs}px Bahnschrift,Consolas,monospace`;
+    const tw = ctx.measureText(t.code).width;
+    const rr = Math.min(R * 0.19, Math.max(R * 0.155, tw / 2 + R * 0.02));
+    let x = 0, y = 0;
+    for (let iter = 0; iter < 12; iter++) {
+      [x, y] = polar(r, t.bearing);
+      let moved = false;
+      for (const p of placed) {
+        const d = Math.hypot(x - p.x, y - p.y);
+        const need = p.r + rr + 4;
+        if (d < need) {
+          r = Math.min(R * 0.86, r + (need - d) + 3);
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    const hot = t.status === 'launch';
+    const alpha = hot ? v.blink8 : 1;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `700 ${fs}px Bahnschrift,Consolas,monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const circled = t.status !== 'search' || t.kind === 'naval';
+    if (circled) {
+      ctx.strokeStyle = 'rgba(70,255,110,.95)';
+      ctx.lineWidth = R * 0.018;
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.stroke();
+    }
+    ctx.fillStyle = t.status === 'launch' ? '#ffffff'
+      : (t.status === 'search' ? 'rgba(98,255,133,.8)' : '#62ff85');
+    ctx.fillText(t.code, x, y + 1);
+    ctx.restore();
+    placed.push({ x, y, r: rr });
+  }
+
+  
+  ctx.save();
+  ctx.font = '15px "Cascadia Mono",Consolas,monospace';
+  ctx.fillStyle = 'rgba(70,255,110,.55)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lines = state.threats.slice(0, 3).map(t => {
+    const st = t.status === 'launch' ? 'LAUNCH' : t.status === 'track' ? 'TRACK' : 'SEARCH';
+    return `${t.code} · ${st} · ${String(Math.round(norm360(t.bearing))).padStart(3, '0')}°`;
+  });
+  if (!lines.length) lines.push('NO CONTACT');
+  lines.forEach((s, i) => ctx.fillText(s, CX, 796 + i * 26));
+  ctx.restore();
+
+  if (v.sev === 3) drawStatusBox('敌导弹', { alpha: v.blink6, textColor: '#ffffff' });
+  else if (v.sev === 2) drawStatusBox('敌跟踪', {});
+}
+
+function drawRWR(now) {
+  ctx.clearRect(0, 0, CW, CH);
+  const g = ctx.createRadialGradient(CX, CY - 30, 40, CX, CY, R * 1.6);
+  g.addColorStop(0, 'rgba(70,255,110,.06)');
+  g.addColorStop(0.55, 'rgba(70,255,110,.02)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, CW, CH);
+
+  switch (activeVariant()) {
+    case 'spo15': drawSpo15(); break;
+    case 'spo10': drawSpo10(); break;
+    case 'spo2': drawSpo2(); break;
+    case 'tornado': drawTornado(); break;
+    default: drawStandard();
+  }
+}
+
+
+const analyserHolder = { analyser: null };
+let scopeT = 0;
+function drawScope(dt) {
+  const w = 640, h = 180;
+  scopeT += dt;
+  sctx.clearRect(0, 0, w, h);
+  sctx.fillStyle = '#010403';
+  sctx.fillRect(0, 0, w, h);
+  
+  sctx.strokeStyle = 'rgba(70,255,110,.075)';
+  sctx.lineWidth = 1;
+  for (let x = 0; x <= w; x += 32) { sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, h); sctx.stroke(); }
+  for (let y = 0; y <= h; y += 26) { sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(w, y); sctx.stroke(); }
+
+  const an = analyserHolder.analyser;
+  if (an) {
+    const bins = new Uint8Array(an.frequencyBinCount);
+    an.getByteFrequencyData(bins);
+    const bars = 64;
+    for (let i = 0; i < bars; i++) {
+      const f0 = Math.floor(Math.pow(i / bars, 1.7) * 260);
+      const f1 = Math.max(f0 + 1, Math.floor(Math.pow((i + 1) / bars, 1.7) * 260));
+      let v = 0;
+      for (let k = f0; k < f1 && k < bins.length; k++) v = Math.max(v, bins[k]);
+      const bh = Math.pow(v / 255, 1.35) * (h * 0.82);
+      const x = i * (w / bars) + 1;
+      const bw = w / bars - 2;
+      const grad = sctx.createLinearGradient(0, h - bh, 0, h);
+      grad.addColorStop(0, 'rgba(180,255,208,.85)');
+      grad.addColorStop(0.35, 'rgba(70,255,110,.55)');
+      grad.addColorStop(1, 'rgba(70,255,110,.06)');
+      sctx.fillStyle = grad;
+      sctx.fillRect(x, h - bh, bw, bh);
+    }
+    
+    const td = new Float32Array(an.fftSize);
+    an.getFloatTimeDomainData(td);
+    sctx.save();
+    sctx.strokeStyle = 'rgba(174,255,202,.95)';
+    sctx.lineWidth = 1.6;
+    sctx.beginPath();
+    for (let i = 0; i < td.length; i += 2) {
+      const x = (i / td.length) * w;
+      const y = h * 0.5 - td[i] * h * 0.40;
+      i ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
+    }
+    sctx.stroke();
+    sctx.restore();
+  } else {
+    
+    sctx.strokeStyle = 'rgba(70,255,110,.35)';
+    sctx.lineWidth = 1.3;
+    sctx.beginPath();
+    for (let x = 0; x < w; x += 2) {
+      const y = h * 0.5 + Math.sin(x * 0.05 + scopeT * 2) * 3 + Math.sin(x * 0.013 - scopeT) * 2;
+      x ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
+    }
+    sctx.stroke();
+    sctx.fillStyle = 'rgba(70,255,110,.22)';
+    sctx.font = '10px "Cascadia Mono",Consolas,monospace';
+    sctx.fillText('AWAITING AUDIO GESTURE', 14, h - 12);
+  }
+}
+
+
+const AUDIO_SPEC = {
+  scan: {
+    
+    partials: [
+      [466.1, 0], [932.2, -8.3], [1398.3, -0.1], [1864.4, -24.8],
+      [2330.5, -23.8], [2796.6, -32.2], [3262.7, -23.2], [3728.8, -55.9]
+    ],
+    duration: 0.145,
+    peakAt: 0.009,
+    decayTau: 0.080,
+    releaseStart: 0.130,
+    releaseDur: 0.015,
+    click: 0.16,
+    targetPeak: 0.1575
+  },
+  lock: {
+    
+    
+    period: 0.449965,
+    loop: 4.49965,
+    xfade: 0.008,
+    segments: [
+      { dur: 0.213, gain: 0.43, partials: [[370.1, -23.5], [740.2, -6.5], [1110.3, 0], [1480.4, -6.9], [1850.5, -22.0], [2220.6, -12.5], [3329.6, -24.6]] },
+      { dur: 0.237, gain: 1.0, partials: [[554.5, 0], [1109.0, -9.6], [1663.4, -15.1], [2217.9, -19.9], [2772.4, -34.4], [3326.9, -23.6]] }
+    ],
+    targetPeak: 0.1863
+  },
+  launch: {
+    
+    period: 0.154590,
+    loop: 4.01934,
+    xfade: 0.006,
+    segments: [
+      { dur: 0.047, gain: 0.47, partials: [[391.6, -19.3], [784.6, 0], [1176.3, -4.2], [1567.9, -22.8], [1959.5, -11.4], [2353.8, -23.4], [3137.1, -19.8]] },
+      { dur: 0.1076, gain: 1.0, partials: [[554.5, 0], [1109.0, -9.8], [1663.4, -14.8], [2217.9, -20.3], [2772.4, -33.1], [3326.9, -23.5]] }
+    ],
+    targetPeak: 0.2402,
+    onset: {
+      ring: [[390.9, 0], [782.5, -3], [1176.0, -7], [1569.0, -13], [1961.0, -16], [2354.0, -27], [3138.0, -24]],
+      dur: 0.032,
+      targetPeak: 0.42
+    }
+  }
+};
+
+const AudioEngine = (() => {
+  const SR = 44100;
+  let actx = null, master = null, analyser = null;
+  const loops = {};
+  let beepBuf = null, onsetBuf = null;
+  let started = false, muted = false;
+  let nextBeepAt = 0, lastBeepAt = 0;
+  let prevLaunch = false;
+
+  const dbToLin = db => Math.pow(10, db / 20);
+
+  function softClipCurve() {
+    const n = 2048, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      c[i] = Math.tanh(x * 1.5) / Math.tanh(1.5);
+    }
+    return c;
+  }
+
+  
+  function normalize(buf, targetPeak) {
+    let mx = 0;
+    for (let i = 0; i < buf.length; i++) mx = Math.max(mx, Math.abs(buf[i]));
+    if (mx < 1e-9) return buf;
+    const k = targetPeak / mx;
+    for (let i = 0; i < buf.length; i++) buf[i] *= k;
+    return buf;
+  }
+
+  
+  function encodeWav(buf) {
+    const d = buf.getChannelData(0);
+    const n = d.length;
+    const ab = new ArrayBuffer(44 + n * 2);
+    const dv = new DataView(ab);
+    const wr = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    wr(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); wr(8, 'WAVE');
+    wr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true); dv.setUint32(24, SR, true); dv.setUint32(28, SR * 2, true);
+    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    wr(36, 'data'); dv.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const s = Math.max(-1, Math.min(1, d[i]));
+      dv.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    const bytes = new Uint8Array(ab);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+
+  function renderScan() {
+    const sp = AUDIO_SPEC.scan;
+    const n = Math.ceil(sp.duration * SR);
+    const amps = sp.partials.map(([f, db]) => [f, dbToLin(db)]);
+    const norm = amps.reduce((a, [, amp]) => a + amp, 0) || 1;
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      let s = 0;
+      for (let k = 0; k < amps.length; k++) s += amps[k][1] * Math.sin(TAU * amps[k][0] * t);
+      s /= norm;
+      let env;
+      if (t < sp.peakAt) env = t / sp.peakAt;
+      else env = Math.exp(-(t - sp.peakAt) / sp.decayTau);
+      if (t > sp.releaseStart) env *= Math.max(0, (sp.duration - t) / sp.releaseDur);
+      const click = t < 0.006 ? (Math.random() * 2 - 1) * sp.click * Math.exp(-t / 0.0016) : 0;
+      raw[i] = s * env + click;
+    }
+    normalize(raw, sp.targetPeak);
+    const buf = actx.createBuffer(1, n, SR);
+    buf.copyToChannel(raw, 0);
+    return buf;
+  }
+
+  
+  function renderAlternating(spec) {
+    const n = Math.round(spec.loop * SR);
+    const P = spec.period;
+    const xf = spec.xfade;
+    const segs = spec.segments.map(seg => {
+      const amps = seg.partials.map(([f, db]) => [f, dbToLin(db)]);
+      const norm = amps.reduce((a, [, amp]) => a + amp, 0) || 1;
+      return { amps, norm, gain: seg.gain, dur: seg.dur };
+    });
+    const d0 = segs[0].dur;
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      const ph = t % P;
+      
+      let w0, w1;
+      if (ph < xf / 2) { w0 = 0.5 + ph / xf; w1 = 1 - w0; }
+      else if (ph > P - xf / 2) { w0 = 1 - (ph - (P - xf / 2)) / xf; w1 = 1 - w0; }
+      else if (ph > d0 - xf / 2 && ph < d0 + xf / 2) { w1 = 0.5 + (ph - d0) / xf; w0 = 1 - w1; }
+      else if (ph < d0) { w0 = 1; w1 = 0; }
+      else { w0 = 0; w1 = 1; }
+      let out = 0;
+      for (let si = 0; si < 2; si++) {
+        const w = si === 0 ? w0 : w1;
+        if (w <= 0) continue;
+        const sg = segs[si];
+        let s = 0;
+        for (let k = 0; k < sg.amps.length; k++) {
+          s += sg.amps[k][1] * Math.sin(TAU * sg.amps[k][0] * t);
+        }
+        out += (s / sg.norm) * sg.gain * w;
+      }
+      raw[i] = out;
+    }
+    normalize(raw, spec.targetPeak);
+    const buf = actx.createBuffer(1, n, SR);
+    buf.copyToChannel(raw, 0);
+    return buf;
+  }
+
+  function renderOnset() {
+    const on = AUDIO_SPEC.launch.onset;
+    const n = Math.ceil(on.dur * SR);
+    const amps = on.ring.map(([f, db]) => [f, dbToLin(db)]);
+    const norm = amps.reduce((a, [, amp]) => a + amp, 0) || 1;
+    const raw = new Float32Array(n);
+    
+    let bp = 0, lp = 0;
+    const g = Math.tan(Math.PI * 1000 / SR), k = 1 / 0.8;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      let s = 0;
+      for (let j = 0; j < amps.length; j++) {
+        s += amps[j][1] * Math.sin(TAU * amps[j][0] * t) * Math.exp(-t / 0.008);
+      }
+      s /= norm;
+      const white = Math.random() * 2 - 1;
+      const hp = white - (k + g) * bp - lp;
+      bp += g * hp;
+      lp += g * bp;
+      const noise = bp * Math.exp(-t / 0.005) * 0.9;
+      raw[i] = (s * 0.55 + noise) * Math.min(1, t / 0.0015) * Math.exp(-t / 0.020);
+    }
+    normalize(raw, on.targetPeak);
+    const buf = actx.createBuffer(1, n, SR);
+    buf.copyToChannel(raw, 0);
+    return buf;
+  }
+
+  function connectLoop(name, spec) {
+    const buf = renderAlternating(spec);
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = actx.createGain();
+    g.gain.value = 0;
+    src.connect(g);
+    g.connect(master);
+    src.start();
+    loops[name] = { src, gain: g };
+  }
+
+  function init() {
+    if (actx) {
+      if (actx.state === 'suspended') actx.resume();
+      return Promise.resolve();
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return Promise.reject(new Error('Web Audio 不可用'));
+    actx = new AC({ sampleRate: SR });
+    master = actx.createGain();
+    master.gain.value = 0.55;
+    const comp = actx.createDynamicsCompressor();
+    comp.threshold.value = -6;
+    comp.knee.value = 0;
+    comp.ratio.value = 20;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.1;
+    analyser = actx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.82;
+    master.connect(comp);
+    comp.connect(analyser);
+    analyser.connect(actx.destination);
+    analyserHolder.analyser = analyser;
+
+    beepBuf = renderScan();
+    onsetBuf = renderOnset();
+    connectLoop('lock', AUDIO_SPEC.lock);
+    connectLoop('launch', AUDIO_SPEC.launch);
+    started = true;
+    return actx.resume();
+  }
+
+  function beep(level = 1) {
+    if (!actx || muted) return;
+    const now = actx.currentTime;
+    if (now - lastBeepAt < 0.03) return;
+    lastBeepAt = now;
+    const src = actx.createBufferSource();
+    src.buffer = beepBuf;
+    const g = actx.createGain();
+    g.gain.value = level;
+    src.connect(g);
+    g.connect(master);
+    src.start();
+  }
+
+  function playOnset() {
+    if (!actx || muted) return;
+    const src = actx.createBufferSource();
+    src.buffer = onsetBuf;
+    const g = actx.createGain();
+    g.gain.value = 1;
+    src.connect(g);
+    g.connect(master);
+    src.start();
+  }
+
+  function setLoopGain(name, v) {
+    const l = loops[name];
+    if (!l) return;
+    const t = actx.currentTime;
+    l.gain.gain.cancelScheduledValues(t);
+    l.gain.gain.setTargetAtTime(v, t, 0.06);
+  }
+
+  function updateMix() {
+    if (!started || !actx) return;
+    const st = state.soundMode;
+    const hasTrack = state.threats.some(t => t.status === 'track' || t.status === 'launch');
+    const hasLaunch = state.threats.some(t => t.status === 'launch');
+
+    if (hasLaunch && !prevLaunch && (st === 'auto' || st === 'launch')) playOnset();
+    prevLaunch = hasLaunch;
+
+    if (muted) { setLoopGain('lock', 0); setLoopGain('launch', 0); return; }
+    if (st === 'auto') {
+      setLoopGain('lock', hasLaunch ? 0.35 : (hasTrack ? 1 : 0));
+      setLoopGain('launch', hasLaunch ? 1 : 0);
+    } else if (st === 'lock') {
+      setLoopGain('lock', 1); setLoopGain('launch', 0);
+    } else if (st === 'launch') {
+      setLoopGain('lock', 0); setLoopGain('launch', 1);
+    } else {
+      setLoopGain('lock', 0); setLoopGain('launch', 0);
+    }
+  }
+
+  function setMuted(v) {
+    muted = v;
+    if (master && actx) {
+      master.gain.setTargetAtTime(v ? 0.0001 : 0.55, actx.currentTime, 0.05);
+    }
+    if (v) { setLoopGain('lock', 0); setLoopGain('launch', 0); }
+  }
+
+  function tick(now) {
+    if (!started || muted) return;
+    const manualScan = state.soundMode === 'scan';
+    const auto = state.soundMode === 'auto';
+    if (!manualScan && !auto) return;
+    const want = manualScan || state.threats.some(t => t.status === 'search');
+    if (!want) return;
+    if (now < nextBeepAt) return;
+    beep(1);
+    
+    if (Math.random() < 0.2) {
+      const delay = rand(0.20, 0.30) * 1000;
+      setTimeout(() => beep(0.85), delay);
+    }
+    nextBeepAt = now + rand(0.85, 1.20);
+  }
+
+  return {
+    init, beep, updateMix, setMuted, tick, playOnset,
+    get started() { return started; },
+    get muted() { return muted; },
+    get ctxState() { return actx ? actx.state : 'none'; },
+    loopGain(name) { return loops[name] ? loops[name].gain.gain.value : null; },
+    requestBeep() {
+      if (!started || muted) return;
+      beep(0.95);
+      nextBeepAt = performance.now() / 1000 + rand(0.85, 1.2);
+    },
+    resetBeepClock() { nextBeepAt = performance.now() / 1000 + 0.25; },
+    
+    testWavs() {
+      if (!started) return null;
+      return {
+        scan: encodeWav(renderScan()),
+        lock: encodeWav(renderAlternating(AUDIO_SPEC.lock)),
+        launch: encodeWav(renderAlternating(AUDIO_SPEC.launch))
+      };
+    },
+    testStats() {
+      if (!started) return null;
+      const stat = (buf, name) => {
+        const d = buf.getChannelData(0);
+        let peak = 0, sum = 0;
+        for (let i = 0; i < d.length; i++) {
+          const a = Math.abs(d[i]);
+          if (a > peak) peak = a;
+          sum += d[i] * d[i];
+        }
+        return { name, dur: +buf.duration.toFixed(3), peak: +peak.toFixed(4), rms: +Math.sqrt(sum / d.length).toFixed(4) };
+      };
+      return {
+        scan: stat(renderScan(), 'scan'),
+        lock: stat(renderAlternating(AUDIO_SPEC.lock), 'lock'),
+        launch: stat(renderAlternating(AUDIO_SPEC.launch), 'launch'),
+        onset: stat(renderOnset(), 'onset')
+      };
+    }
+  };
+})();
+
+
+const STATUS_CN = { search: '搜索', track: '跟踪', launch: '发射' };
+const CYCLE_ORDER = ['standard', 'spo15', 'spo10', 'spo2', 'tornado'];
+let cycleIndex = 0;
+
+function activeVariant() {
+  return state.variant === 'cycle' ? CYCLE_ORDER[cycleIndex] : state.variant;
+}
+
+
+function visibleThreats() {
+  const v = activeVariant();
+  if (v === 'spo2') {
+    return state.threats.filter(t => Math.abs(((t.bearing - 180 + 540) % 360) - 180) < 90);
+  }
+  return state.threats.slice();
+}
+
+function threatRowText(t) {
+  const v = activeVariant();
+  const brg = Math.round(norm360(t.bearing));
+  if (v === 'spo2') return ['后方', 'REAR'];
+  if (v === 'spo10') {
+    const name = ['右前', '右后', '左后', '左前'][Math.floor(((brg + 45) % 360) / 90)];
+    return [`${name}扇区`, name + ' SECTOR'];
+  }
+  return [`${String(brg).padStart(3, '0')}° ${bearingClock(brg)}`, brg + '°'];
+}
+
+function rowStatus(t) {
+  const v = activeVariant();
+  if (v === 'spo10') return t.status === 'search' ? ['search', '搜索'] : ['track', '跟踪'];
+  if (v === 'spo2') return t.status === 'launch' ? ['launch', '发射'] : ['search', '信号'];
+  return [t.status, STATUS_CN[t.status]];
+}
+
+function renderThreatList() {
+  const el = document.getElementById('threatList');
+  const list = visibleThreats().sort((a, b) => {
+    const rank = s => s === 'launch' ? 0 : s === 'track' ? 1 : 2;
+    return rank(a.status) - rank(b.status) || norm360(a.bearing) - norm360(b.bearing);
+  });
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">无威胁信号 · NO CONTACT</div>';
+    return;
+  }
+  el.innerHTML = list.map(t => {
+    const [brg] = threatRowText(t);
+    const [cls, cn] = rowStatus(t);
+    const v = activeVariant();
+    const detail = v === 'tornado' ? `${t.name}` : `${CHANNEL_CN[t.ch] || t.ch}`;
+    return `<div class="trow">
+      <span class="brg">${brg}</span>
+      <span class="mid"><span class="code">${t.code}</span><span class="nm">${detail} · ${t.band} 波段</span></span>
+      <span class="st ${cls}">${cn}</span>
+    </div>`;
+  }).join('');
+}
+
+function updateThreatCount() {
+  const n = visibleThreats().length;
+  document.getElementById('threatCount').textContent = 'CONTACTS ' + String(n).padStart(2, '0');
+}
+
+function updateAudioStatus() {
+  const el = document.getElementById('audioState');
+  const led = document.getElementById('audioLed');
+  if (!AudioEngine.started) {
+    el.textContent = '音频未启动';
+    led.classList.remove('on');
+    return;
+  }
+  if (AudioEngine.muted) {
+    el.textContent = '静音';
+    led.classList.remove('on');
+    return;
+  }
+  led.classList.add('on');
+  const mode = state.soundMode;
+  const nSearch = state.threats.filter(t => t.status === 'search').length;
+  const nTrack = state.threats.filter(t => t.status === 'track').length;
+  const nLaunch = state.threats.filter(t => t.status === 'launch').length;
+  if (mode === 'auto') {
+    el.textContent = `自动声场 · 搜索 ${nSearch} / 跟踪 ${nTrack} / 发射 ${nLaunch}`;
+  } else {
+    el.textContent = '手动告警音 · ' + ({ scan: '扫描“叮”声', lock: '跟踪 · 双音交替 2.2 Hz', launch: '锁定 · 双音交替 6.5 Hz' })[mode];
+  }
+}
+
+function onThreatsChanged(forceBeep) {
+  if (state.dirty) {
+    renderThreatList();
+    updateThreatCount();
+    state.dirty = false;
+  }
+  AudioEngine.updateMix();
+  updateAudioStatus();
+  document.getElementById('sysState').textContent = 'SIM · ' + (state.running ? 'RUNNING' : 'PAUSED');
+  if (forceBeep) AudioEngine.requestBeep();
+}
+
+function selectVariant(v) {
+  state.variant = v;
+  state.cycleT = 0;
+  if (v === 'cycle') cycleIndex = 0;
+  document.querySelectorAll('[data-variant]').forEach(b => {
+    b.classList.toggle('active', b.dataset.variant === v);
+  });
+  updateVariantInfo();
+  state.dirty = true;
+  onThreatsChanged(false);
+}
+
+function updateVariantInfo() {
+  const info = VARIANTS[state.variant];
+  document.getElementById('variantTag').textContent =
+    state.variant === 'cycle'
+      ? `AUTO CYCLE · ${VARIANTS[CYCLE_ORDER[cycleIndex]].tag.split(' · ')[0]}`
+      : info.tag;
+}
+
+
+function simulateStep(dt) {
+  if (!state.running) return;
+  let changed = false;
+  for (let i = state.threats.length - 1; i >= 0; i--) {
+    const t = state.threats[i];
+    t.age += dt;
+    t.bearing = norm360(t.bearing + t.drift * dt);
+    if (t.age > t.life) {
+      state.threats.splice(i, 1);
+      changed = true;
+      continue;
+    }
+    if (t.status === 'search' && Math.random() < 0.045) {
+      t.status = 'track';
+      t.strength = Math.min(1, t.strength + 0.22);
+      t.life = Math.max(t.life, t.age + 7);
+      t.code = t.code === 'MSL' ? t.code : t.code;
+      changed = true;
+    } else if (t.status === 'track' && Math.random() < 0.028) {
+      t.status = 'launch';
+      t.life = t.age + 5;
+      t.strength = 1;
+      changed = true;
+    }
+  }
+  if (state.threats.length < 4 && Math.random() < 0.05) {
+    state.threats.push(makeThreat({ age: 0 }));
+    changed = true;
+  }
+  if (changed) {
+    state.dirty = true;
+    onThreatsChanged(true);
+  }
+}
+
+
+let lastFrame = 0, simAcc = 0;
+function frame(ts) {
+  const dt = Math.min(0.1, (ts - lastFrame) / 1000 || 0.016);
+  lastFrame = ts;
+
+  
+  if (state.variant === 'cycle') {
+    state.cycleT += dt;
+    if (state.cycleT > 6) {
+      state.cycleT = 0;
+      cycleIndex = (cycleIndex + 1) % CYCLE_ORDER.length;
+      updateVariantInfo();
+      state.dirty = true;
+      onThreatsChanged(false);
+    }
+  }
+
+  
+  simAcc += dt;
+  if (simAcc >= 0.5) {
+    simulateStep(simAcc);
+    simAcc = 0;
+  }
+
+  drawRWR(ts);
+  drawScope(dt);
+  AudioEngine.tick(ts / 1000);
+
+  requestAnimationFrame(frame);
+}
+
+
+function bindUI() {
+  document.querySelectorAll('[data-variant]').forEach(btn => {
+    btn.addEventListener('click', () => selectVariant(btn.dataset.variant));
+  });
+
+  document.querySelectorAll('[data-sound]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        await AudioEngine.init();
+      } catch (e) {
+        document.getElementById('audioState').textContent = '音频初始化失败：' + e.message;
+        return;
+      }
+      state.soundMode = btn.dataset.sound;
+      document.querySelectorAll('[data-sound]').forEach(b => b.classList.toggle('active', b === btn));
+      AudioEngine.updateMix();
+      AudioEngine.resetBeepClock();
+      updateAudioStatus();
+    });
+  });
+
+  document.getElementById('muteBtn').addEventListener('click', () => {
+    const v = !AudioEngine.muted;
+    AudioEngine.setMuted(v);
+    state.muted = v;
+    document.getElementById('muteBtn').classList.toggle('active', v);
+    updateAudioStatus();
+  });
+
+  document.getElementById('randBtn').addEventListener('click', () => {
+    randomizeThreats();
+    AudioEngine.requestBeep();
+  });
+
+  const simBtn = document.getElementById('simBtn');
+  simBtn.addEventListener('click', () => {
+    state.running = !state.running;
+    simBtn.classList.toggle('on', state.running);
+    simBtn.querySelector('.k').textContent = state.running ? '自动演化' : '已暂停';
+    simBtn.querySelector('.d').textContent = state.running ? 'SIM ON' : 'SIM OFF';
+    onThreatsChanged(false);
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    const vmap = { '1': 'standard', '2': 'spo15', '3': 'spo10', '4': 'spo2', '5': 'tornado', '6': 'cycle' };
+    if (vmap[k]) { selectVariant(vmap[k]); return; }
+    const smap = { q: 'scan', w: 'lock', e: 'launch', a: 'auto' };
+    if (smap[k]) {
+      const btn = document.querySelector(`[data-sound="${smap[k]}"]`);
+      if (btn) btn.click();
+      return;
+    }
+    if (k === 'm') { document.getElementById('muteBtn').click(); return; }
+    if (k === 'r') { document.getElementById('randBtn').click(); return; }
+    if (k === ' ') { e.preventDefault(); simBtn.click(); return; }
+  });
+
+  
+  const pad = n => String(n).padStart(2, '0');
+  function clock() {
+    const d = new Date(Date.now() + 8 * 3600 * 1000);
+    document.getElementById('utc').textContent =
+      `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  }
+  clock();
+  setInterval(clock, 1000);
+}
+
+function fillCodex() {
+  const mk = rows => rows.map(([c, n]) => `<tr><td>${c}</td><td>${n}</td></tr>`).join('');
+  document.getElementById('codexCommon').innerHTML = mk(CODEX_COMMON);
+  document.getElementById('codexSpecial').innerHTML = mk(CODEX_SPECIAL);
+}
+
+
+function boot() {
+  setupCanvas();
+  bindUI();
+  fillCodex();
+  state.soundMode = 'auto';
+  document.querySelector('[data-sound="auto"]').classList.add('active');
+  document.querySelector('[data-variant="standard"]').classList.add('active');
+  randomizeThreats(3);
+
+  
+  const qs = new URLSearchParams(location.search);
+  const v = qs.get('v') || location.hash.replace('#', '');
+  if (VARIANTS[v]) {
+    selectVariant(v);
+  } else {
+    updateVariantInfo();
+  }
+  if (qs.has('codex')) { const cd = document.querySelector('.codex details'); if (cd) cd.open = true; }
+  if (qs.has('freeze')) {
+    state.running = false;
+    const b = document.getElementById('simBtn');
+    b.classList.remove('on');
+    b.querySelector('.k').textContent = '已暂停';
+    b.querySelector('.d').textContent = 'SIM OFF';
+  }
+  const demo = qs.get('demo');
+  if (demo) {
+    applyDemo(demo);
+    state.running = false;
+    const b = document.getElementById('simBtn');
+    b.classList.remove('on');
+    b.querySelector('.k').textContent = '已暂停';
+    b.querySelector('.d').textContent = 'SIM OFF';
+  }
+
+  updateAudioStatus();
+  document.getElementById('sysState').textContent = 'SIM · ' + (state.running ? 'RUNNING' : 'PAUSED');
+  requestAnimationFrame(frame);
+  selfTest();
+
+  
+  window.__RWR_DEBUG__ = {
+    state, AudioEngine, selectVariant, randomizeThreats,
+    severity, visibleThreats, analyserHolder,
+    variant: () => activeVariant()
+  };
+}
+
+
+async function selfTest() {
+  const qs = new URLSearchParams(location.search);
+  if (!qs.has('selftest')) return;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const out = { ok: false, variants: {}, audio: null, error: null };
+  try {
+    out.canvas = { w: rwrCanvas.width, h: rwrCanvas.height, dpr: DPR };
+    for (const v of ['standard', 'spo15', 'spo10', 'spo2', 'tornado']) {
+      selectVariant(v);
+      await wait(140);
+      drawRWR(performance.now());          
+      const data = ctx.getImageData(0, 0, rwrCanvas.width, rwrCanvas.height).data;
+      let green = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 40 && data[i + 1] > 90 && data[i + 1] > data[i] * 1.4) green++;
+      }
+      out.variants[v] = green;
+    }
+    selectVariant('standard');
+    await Promise.race([AudioEngine.init(), wait(2500)]);
+    await wait(250);
+    out.audio = AudioEngine.testStats();
+    AudioEngine.beep(1);
+    await wait(260);
+    const an = analyserHolder.analyser;
+    if (an) {
+      const bins = new Uint8Array(an.frequencyBinCount);
+      an.getByteFrequencyData(bins);
+      out.analyserEnergy = bins.reduce((a, b) => a + b, 0);
+    }
+    out.audioRunning = AudioEngine.started;
+    out.ctxState = AudioEngine.ctxState;
+
+    
+    out.ui = {};
+    document.querySelector('[data-sound="lock"]').click();
+    await wait(400);
+    out.ui.soundMode = state.soundMode;
+    out.ui.lockGain = AudioEngine.loopGain('lock');
+    state.soundMode = 'auto';
+    state.threats.push(makeThreat({ status: 'track', bearing: 90, strength: 1, code: 'F16' }));
+    state.dirty = true;
+    onThreatsChanged(false);
+    await wait(500);
+    out.ui.autoLockGain = AudioEngine.loopGain('lock');
+    document.querySelector('[data-variant="spo10"]').click();
+    out.ui.variantAfterClick = state.variant;
+    const before = state.threats.map(t => t.code + Math.round(t.bearing)).join(',');
+    document.getElementById('randBtn').click();
+    out.ui.randomized = state.threats.map(t => t.code + Math.round(t.bearing)).join(',') !== before;
+    document.getElementById('muteBtn').click();
+    out.ui.muted = AudioEngine.muted;
+    document.getElementById('muteBtn').click();
+    out.ui.unmuted = !AudioEngine.muted;
+    selectVariant('standard');
+
+    out.ok = Object.values(out.variants).every(n => n > 5000)
+      && out.audio && out.audio.scan.peak > 0.1 && out.audio.lock.peak > 0.1 && out.audio.launch.peak > 0.1
+      && out.ui.soundMode === 'lock'
+      && out.ui.randomized
+      && out.ui.muted && out.ui.unmuted
+      && out.ui.variantAfterClick === 'spo10';
+    if (qs.get('selftest') === 'wav') {
+      out.wav = AudioEngine.testWavs();
+    }
+  } catch (e) {
+    out.error = String(e && e.stack || e);
+  }
+  const pre = document.createElement('pre');
+  pre.id = 'selftest-result';
+  pre.textContent = JSON.stringify(out, null, 1);
+  pre.style.cssText = 'position:fixed;left:-99999px;top:0;width:1px;height:1px;overflow:hidden';
+  document.body.appendChild(pre);
+  document.title = 'SELFTEST ' + (out.ok ? 'PASS' : 'FAIL');
+}
+boot();
+</script>
+</body>
+</html>

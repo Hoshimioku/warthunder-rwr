@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RWR · 雷达告警接收器</title>
+<link rel="stylesheet" href="rwr.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">RWR</div>
+    <div class="titles">
+      <h1>雷达告警接收器<span class="en">RADAR&nbsp;WARNING&nbsp;RECEIVER</span></h1>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="status-pill" id="sysPill"><span class="dot"></span><span id="sysState">SIM · STANDBY</span></div>
+    <div class="utc"><span id="utc">--:--:--</span><span class="utc-l">UTC+8</span></div>
+  </div>
+</header>
+
+<main>
+  <section class="stage" aria-label="RWR 显示器">
+    <div class="stage-head">
+      <span id="variantTag">STANDARD RWR</span>
+      <span id="threatCount">CONTACTS 00</span>
+    </div>
+    <div class="crt">
+      <canvas id="rwr" width="700" height="960" aria-label="雷达告警接收器界面"></canvas>
+      <div class="crt-glass" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <aside class="console">
+    <section class="panel">
+      <h2>RWR 界面<span class="en">DISPLAY</span></h2>
+      <div class="btn-grid" id="variantBtns">
+        <button class="key" data-variant="standard"><span class="k">标准 RWR</span><span class="d">精确方位 · 类型</span></button>
+        <button class="key" data-variant="spo15"><span class="k">SPO-15</span><span class="d">苏系 · 前半球细分</span></button>
+        <button class="key" data-variant="spo10"><span class="k">SPO-10</span><span class="d">四扇区 · 粗方位</span></button>
+        <button class="key" data-variant="spo2"><span class="k">SPO-2</span><span class="d">半指向 · 仅后方</span></button>
+        <button class="key" data-variant="tornado"><span class="k">狂风 IDS</span><span class="d">数字化 · 型号识别</span></button>
+        <button class="key" data-variant="cycle"><span class="k">轮换演示</span><span class="d">6 秒自动切换</span></button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>告警音<span class="en">AUDIO</span></h2>
+      <div class="btn-grid three" id="soundBtns">
+        <button class="key" data-sound="scan"><span class="k">扫描</span><span class="d">叮 · 间歇</span></button>
+        <button class="key" data-sound="lock"><span class="k">跟踪</span><span class="d">双音交替 · 2.2 Hz</span></button>
+        <button class="key" data-sound="launch"><span class="k">锁定</span><span class="d">双音交替 · 6.5 Hz</span></button>
+      </div>
+      <div class="btn-grid two" style="margin-top:8px">
+        <button class="key" data-sound="auto"><span class="k">自动声场</span><span class="d">随威胁联动</span></button>
+        <button class="key" id="muteBtn"><span class="k">静音</span><span class="d">M</span></button>
+      </div>
+      <div class="audio-row"><span class="led" id="audioLed"></span><span id="audioState">音频未启动</span></div>
+      <div class="scope-wrap">
+        <canvas id="scope" width="640" height="180"></canvas>
+        <div class="scope-label">SCOPE</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>威胁<span class="en">CONTACTS</span></h2>
+      <div class="btn-grid two">
+        <button class="key" id="randBtn"><span class="k">重新随机威胁</span><span class="d">R · 方位 / 类型</span></button>
+        <button class="key on" id="simBtn"><span class="k">自动演化</span><span class="d">SIM ON</span></button>
+      </div>
+      <div class="threat-list" id="threatList"></div>
+    </section>
+  </aside>
+</main>
+
+<section class="codex">
+  <details>
+    <summary>威胁类型对照</summary>
+    <div class="codex-cols">
+      <div class="codex-col">
+        <h3>常见威胁类型</h3>
+        <table id="codexCommon"></table>
+      </div>
+      <div class="codex-col">
+        <h3>特征威胁类型</h3>
+        <table id="codexSpecial"></table>
+      </div>
+    </div>
+  </details>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

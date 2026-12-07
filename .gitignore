@@ -1,0 +1,20 @@
+# --- local research / working data (not part of the deliverable) ---
+work/
+refs/
+wiki_raw.txt
+wiki_page.html
+*.mp4
+
+# --- build outputs ---
+dist/
+*.apk
+*.keystore
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# --- IDE ---
+.idea/
+*.iml

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 外圈 -->
+    <path
+        android:pathData="M54,54m-32,0a32,32 0 1,0 64,0a32,32 0 1,0 -64,0"
+        android:strokeColor="#46FF6E"
+        android:strokeWidth="3"
+        android:fillColor="#00000000" />
+    <!-- 内圈 -->
+    <path
+        android:pathData="M54,54m-13,0a13,13 0 1,0 26,0a13,13 0 1,0 -26,0"
+        android:strokeColor="#46FF6E"
+        android:strokeWidth="2.4"
+        android:fillColor="#00000000" />
+    <!-- 中心飞机 -->
+    <path
+        android:fillColor="#46FF6E"
+        android:pathData="M54,34 L56,46 L63,44 L57,53 L57,63 L54,64 L51,63 L51,53 L45,44 L52,46 Z" />
+</vector>
