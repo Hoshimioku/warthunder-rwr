@@ -214,7 +214,7 @@ const CX = 350, CY = 418, R = 282;
 let DPR = 1;
 
 function setupCanvas() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
   rwrCanvas.width = CW * DPR;
   rwrCanvas.height = CH * DPR;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -702,58 +702,55 @@ function drawRWR(now) {
 /* ---------------- 示波器 ---------------- */
 const analyserHolder = { analyser: null };
 let scopeT = 0;
+let scopeBins = null, scopeTd = null;
 function drawScope(dt) {
   const w = 640, h = 180;
   scopeT += dt;
   sctx.clearRect(0, 0, w, h);
   sctx.fillStyle = '#010403';
   sctx.fillRect(0, 0, w, h);
-  // 网格
+  // 网格：合并成两条 path，减少每帧 stroke 次数
   sctx.strokeStyle = 'rgba(70,255,110,.075)';
   sctx.lineWidth = 1;
-  for (let x = 0; x <= w; x += 32) { sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, h); sctx.stroke(); }
-  for (let y = 0; y <= h; y += 26) { sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(w, y); sctx.stroke(); }
+  sctx.beginPath();
+  for (let x = 0; x <= w; x += 64) { sctx.moveTo(x, 0); sctx.lineTo(x, h); }
+  for (let y = 0; y <= h; y += 45) { sctx.moveTo(0, y); sctx.lineTo(w, y); }
+  sctx.stroke();
 
   const an = analyserHolder.analyser;
   if (an) {
-    const bins = new Uint8Array(an.frequencyBinCount);
-    an.getByteFrequencyData(bins);
+    // 复用 typed array，避免每帧分配
+    if (!scopeBins || scopeBins.length !== an.frequencyBinCount) scopeBins = new Uint8Array(an.frequencyBinCount);
+    if (!scopeTd || scopeTd.length !== an.fftSize) scopeTd = new Float32Array(an.fftSize);
+    an.getByteFrequencyData(scopeBins);
+    an.getFloatTimeDomainData(scopeTd);
     const bars = 64;
+    const bw = w / bars - 2;
     for (let i = 0; i < bars; i++) {
       const f0 = Math.floor(Math.pow(i / bars, 1.7) * 260);
       const f1 = Math.max(f0 + 1, Math.floor(Math.pow((i + 1) / bars, 1.7) * 260));
       let v = 0;
-      for (let k = f0; k < f1 && k < bins.length; k++) v = Math.max(v, bins[k]);
-      const bh = Math.pow(v / 255, 1.35) * (h * 0.82);
-      const x = i * (w / bars) + 1;
-      const bw = w / bars - 2;
-      const grad = sctx.createLinearGradient(0, h - bh, 0, h);
-      grad.addColorStop(0, 'rgba(180,255,208,.85)');
-      grad.addColorStop(0.35, 'rgba(70,255,110,.55)');
-      grad.addColorStop(1, 'rgba(70,255,110,.06)');
-      sctx.fillStyle = grad;
-      sctx.fillRect(x, h - bh, bw, bh);
+      for (let k = f0; k < f1 && k < scopeBins.length; k++) v = Math.max(v, scopeBins[k]);
+      const n = Math.pow(v / 255, 1.35);
+      if (n < 0.004) continue;
+      // 单色 + alpha 代替每根柱子新建渐变
+      sctx.fillStyle = 'rgba(70,255,110,' + (0.10 + n * 0.72).toFixed(3) + ')';
+      sctx.fillRect(i * (w / bars) + 1, h - n * (h * 0.82), bw, n * (h * 0.82));
     }
-    // 时域波形
-    const td = new Float32Array(an.fftSize);
-    an.getFloatTimeDomainData(td);
-    sctx.save();
     sctx.strokeStyle = 'rgba(174,255,202,.95)';
     sctx.lineWidth = 1.6;
     sctx.beginPath();
-    for (let i = 0; i < td.length; i += 2) {
-      const x = (i / td.length) * w;
-      const y = h * 0.5 - td[i] * h * 0.40;
+    for (let i = 0; i < scopeTd.length; i += 4) {
+      const x = (i / scopeTd.length) * w;
+      const y = h * 0.5 - scopeTd[i] * h * 0.40;
       i ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
     }
     sctx.stroke();
-    sctx.restore();
   } else {
-    // 待机波形
     sctx.strokeStyle = 'rgba(70,255,110,.35)';
     sctx.lineWidth = 1.3;
     sctx.beginPath();
-    for (let x = 0; x < w; x += 2) {
+    for (let x = 0; x < w; x += 4) {
       const y = h * 0.5 + Math.sin(x * 0.05 + scopeT * 2) * 3 + Math.sin(x * 0.013 - scopeT) * 2;
       x ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
     }
@@ -1089,6 +1086,9 @@ const AudioEngine = (() => {
 
   return {
     init, beep, updateMix, setMuted, tick, playOnset,
+    /* 切到后台时挂起音频上下文，回前台再恢复 */
+    suspend() { if (actx && actx.state === 'running') actx.suspend().catch(() => {}); },
+    resume() { if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); },
     get started() { return started; },
     get muted() { return muted; },
     get ctxState() { return actx ? actx.state : 'none'; },
@@ -1289,11 +1289,40 @@ function simulateStep(dt) {
   }
 }
 
-/* ---- 主循环 ---- */
-let lastFrame = 0, simAcc = 0;
+/* ---- 主循环 ----
+   30 FPS 上限：120 Hz 屏上 rAF 会被调用 120 次/秒，而画面只需要 30 帧；
+   配合示波器 15 FPS 与 DPR 上限 1.5，可显著降低 GPU/CPU 与发热。
+   ?perf=1 会把实测帧率与绘制耗时写入隐藏的 #perf-result 供检查。 */
+let lastFrame = 0, simAcc = 0, lastDraw = 0, scopeFrame = 0;
+const DRAW_MS = 1000 / 30;
+const PERF_ON = new URLSearchParams(location.search).has('perf');
+const perf = { n: 0, draw: 0, total: 0, worst: 0, prev: 0, done: false };
+function writePerf() {
+  if (perf.done || !perf.n) return;
+  perf.done = true;
+  const avgFps = perf.total > 0 ? perf.n / (perf.total / 1000) : 0;
+  const data = {
+    frames: perf.n,
+    avgFps: +avgFps.toFixed(1),
+    drawAvgMs: +(perf.draw / perf.n).toFixed(2),
+    drawWorstMs: +perf.worst.toFixed(2)
+  };
+  let pre = document.getElementById('perf-result');
+  if (!pre) {
+    pre = document.createElement('pre');
+    pre.id = 'perf-result';
+    pre.style.display = 'none';
+    document.body.appendChild(pre);
+  }
+  pre.textContent = JSON.stringify(data);
+}
 function frame(ts) {
+  requestAnimationFrame(frame);
+  if (document.hidden) { lastDraw = 0; return; }
+  if (ts - lastDraw < DRAW_MS) return;
   const dt = Math.min(0.1, (ts - lastFrame) / 1000 || 0.016);
   lastFrame = ts;
+  lastDraw = ts;
 
   // 轮换演示
   if (state.variant === 'cycle') {
@@ -1314,15 +1343,33 @@ function frame(ts) {
     simAcc = 0;
   }
 
+  const t0 = PERF_ON ? performance.now() : 0;
   drawRWR(ts);
-  drawScope(dt);
+  scopeFrame++;
+  if (scopeFrame % 2 === 0) drawScope(dt * 2);   // 示波器 15 FPS
   AudioEngine.tick(ts / 1000);
-
-  requestAnimationFrame(frame);
+  if (PERF_ON) {
+    const d = performance.now() - t0;
+    if (perf.prev) perf.total += ts - perf.prev;
+    perf.prev = ts;
+    perf.n++; perf.draw += d;
+    if (d > perf.worst) perf.worst = d;
+    if (perf.n >= 180) writePerf();
+  }
 }
 
 /* ---- 事件绑定 ---- */
 function bindUI() {
+  // 切到后台/锁屏时挂起音频与绘制，避免后台耗电发热
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      AudioEngine.suspend();
+    } else {
+      AudioEngine.resume();
+      lastDraw = 0;
+    }
+  });
+
   document.querySelectorAll('[data-variant]').forEach(btn => {
     btn.addEventListener('click', () => selectVariant(btn.dataset.variant));
   });

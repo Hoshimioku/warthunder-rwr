@@ -44,31 +44,16 @@ body::after{
   mask-image:radial-gradient(circle at 50% 38%,#000 0%,transparent 76%);
 }
 
-.grain{
-  position:fixed;inset:-50%;z-index:60;pointer-events:none;opacity:.03;
-  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
-  animation:grainShift 1.2s steps(3) infinite;
-}
-@keyframes grainShift{0%{transform:translate(0,0)}33%{transform:translate(-2%,1%)}66%{transform:translate(1%,-2%)}100%{transform:translate(0,0)}}
-
 .scanlines{
-  position:fixed;inset:0;z-index:61;pointer-events:none;opacity:.2;
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,.18) 2px,rgba(0,0,0,.18) 4px);
-  mix-blend-mode:multiply;
+  position:absolute;inset:0;pointer-events:none;border-radius:10px;opacity:.16;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,.22) 2px,rgba(0,0,0,.22) 4px);
 }
-.scanlines::after{
-  content:"";position:absolute;left:0;right:0;height:120px;
-  background:linear-gradient(180deg,transparent,rgba(70,255,110,.035),transparent);
-  animation:sweep 7.5s linear infinite;
-}
-@keyframes sweep{0%{top:-140px}100%{top:100%}}
 
 
 .topbar{
   position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:24px;
   padding:16px 30px 14px;border-bottom:1px solid var(--green-line);
   background:linear-gradient(180deg,rgba(5,13,8,.92),rgba(5,13,8,.38));
-  backdrop-filter:blur(7px);
 }
 .brand{display:flex;align-items:center;gap:16px;min-width:0}
 .logo{
@@ -125,10 +110,6 @@ main{
 .crt{position:relative;width:min(100%,730px);margin:4px auto 0}
 #rwr{
   display:block;width:100%;height:auto;
-  filter:
-    drop-shadow(0 0 .8px rgba(70,255,110,.6))
-    drop-shadow(0 0 4px rgba(70,255,110,.26))
-    drop-shadow(0 0 13px rgba(70,255,110,.10));
 }
 .crt-glass{
   position:absolute;inset:0;pointer-events:none;border-radius:10px;
@@ -251,9 +232,6 @@ button.key.on .d{color:var(--green)}
 </style>
 </head>
 <body>
-<div class="grain" aria-hidden="true"></div>
-<div class="scanlines" aria-hidden="true"></div>
-
 <header class="topbar">
   <div class="brand">
     <div class="logo" aria-hidden="true">RWR</div>
@@ -276,6 +254,7 @@ button.key.on .d{color:var(--green)}
     <div class="crt">
       <canvas id="rwr" width="700" height="960" aria-label="雷达告警接收器界面"></canvas>
       <div class="crt-glass" aria-hidden="true"></div>
+      <div class="scanlines" aria-hidden="true"></div>
     </div>
   </section>
 
@@ -550,7 +529,7 @@ const CX = 350, CY = 418, R = 282;
 let DPR = 1;
 
 function setupCanvas() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
   rwrCanvas.width = CW * DPR;
   rwrCanvas.height = CH * DPR;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1038,6 +1017,7 @@ function drawRWR(now) {
 
 const analyserHolder = { analyser: null };
 let scopeT = 0;
+let scopeBins = null, scopeTd = null;
 function drawScope(dt) {
   const w = 640, h = 180;
   scopeT += dt;
@@ -1047,49 +1027,45 @@ function drawScope(dt) {
   
   sctx.strokeStyle = 'rgba(70,255,110,.075)';
   sctx.lineWidth = 1;
-  for (let x = 0; x <= w; x += 32) { sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, h); sctx.stroke(); }
-  for (let y = 0; y <= h; y += 26) { sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(w, y); sctx.stroke(); }
+  sctx.beginPath();
+  for (let x = 0; x <= w; x += 64) { sctx.moveTo(x, 0); sctx.lineTo(x, h); }
+  for (let y = 0; y <= h; y += 45) { sctx.moveTo(0, y); sctx.lineTo(w, y); }
+  sctx.stroke();
 
   const an = analyserHolder.analyser;
   if (an) {
-    const bins = new Uint8Array(an.frequencyBinCount);
-    an.getByteFrequencyData(bins);
+    
+    if (!scopeBins || scopeBins.length !== an.frequencyBinCount) scopeBins = new Uint8Array(an.frequencyBinCount);
+    if (!scopeTd || scopeTd.length !== an.fftSize) scopeTd = new Float32Array(an.fftSize);
+    an.getByteFrequencyData(scopeBins);
+    an.getFloatTimeDomainData(scopeTd);
     const bars = 64;
+    const bw = w / bars - 2;
     for (let i = 0; i < bars; i++) {
       const f0 = Math.floor(Math.pow(i / bars, 1.7) * 260);
       const f1 = Math.max(f0 + 1, Math.floor(Math.pow((i + 1) / bars, 1.7) * 260));
       let v = 0;
-      for (let k = f0; k < f1 && k < bins.length; k++) v = Math.max(v, bins[k]);
-      const bh = Math.pow(v / 255, 1.35) * (h * 0.82);
-      const x = i * (w / bars) + 1;
-      const bw = w / bars - 2;
-      const grad = sctx.createLinearGradient(0, h - bh, 0, h);
-      grad.addColorStop(0, 'rgba(180,255,208,.85)');
-      grad.addColorStop(0.35, 'rgba(70,255,110,.55)');
-      grad.addColorStop(1, 'rgba(70,255,110,.06)');
-      sctx.fillStyle = grad;
-      sctx.fillRect(x, h - bh, bw, bh);
+      for (let k = f0; k < f1 && k < scopeBins.length; k++) v = Math.max(v, scopeBins[k]);
+      const n = Math.pow(v / 255, 1.35);
+      if (n < 0.004) continue;
+      
+      sctx.fillStyle = 'rgba(70,255,110,' + (0.10 + n * 0.72).toFixed(3) + ')';
+      sctx.fillRect(i * (w / bars) + 1, h - n * (h * 0.82), bw, n * (h * 0.82));
     }
-    
-    const td = new Float32Array(an.fftSize);
-    an.getFloatTimeDomainData(td);
-    sctx.save();
     sctx.strokeStyle = 'rgba(174,255,202,.95)';
     sctx.lineWidth = 1.6;
     sctx.beginPath();
-    for (let i = 0; i < td.length; i += 2) {
-      const x = (i / td.length) * w;
-      const y = h * 0.5 - td[i] * h * 0.40;
+    for (let i = 0; i < scopeTd.length; i += 4) {
+      const x = (i / scopeTd.length) * w;
+      const y = h * 0.5 - scopeTd[i] * h * 0.40;
       i ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
     }
     sctx.stroke();
-    sctx.restore();
   } else {
-    
     sctx.strokeStyle = 'rgba(70,255,110,.35)';
     sctx.lineWidth = 1.3;
     sctx.beginPath();
-    for (let x = 0; x < w; x += 2) {
+    for (let x = 0; x < w; x += 4) {
       const y = h * 0.5 + Math.sin(x * 0.05 + scopeT * 2) * 3 + Math.sin(x * 0.013 - scopeT) * 2;
       x ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
     }
@@ -1421,6 +1397,9 @@ const AudioEngine = (() => {
 
   return {
     init, beep, updateMix, setMuted, tick, playOnset,
+    
+    suspend() { if (actx && actx.state === 'running') actx.suspend().catch(() => {}); },
+    resume() { if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); },
     get started() { return started; },
     get muted() { return muted; },
     get ctxState() { return actx ? actx.state : 'none'; },
@@ -1620,10 +1599,36 @@ function simulateStep(dt) {
 }
 
 
-let lastFrame = 0, simAcc = 0;
+let lastFrame = 0, simAcc = 0, lastDraw = 0, scopeFrame = 0;
+const DRAW_MS = 1000 / 30;
+const PERF_ON = new URLSearchParams(location.search).has('perf');
+const perf = { n: 0, draw: 0, total: 0, worst: 0, prev: 0, done: false };
+function writePerf() {
+  if (perf.done || !perf.n) return;
+  perf.done = true;
+  const avgFps = perf.total > 0 ? perf.n / (perf.total / 1000) : 0;
+  const data = {
+    frames: perf.n,
+    avgFps: +avgFps.toFixed(1),
+    drawAvgMs: +(perf.draw / perf.n).toFixed(2),
+    drawWorstMs: +perf.worst.toFixed(2)
+  };
+  let pre = document.getElementById('perf-result');
+  if (!pre) {
+    pre = document.createElement('pre');
+    pre.id = 'perf-result';
+    pre.style.display = 'none';
+    document.body.appendChild(pre);
+  }
+  pre.textContent = JSON.stringify(data);
+}
 function frame(ts) {
+  requestAnimationFrame(frame);
+  if (document.hidden) { lastDraw = 0; return; }
+  if (ts - lastDraw < DRAW_MS) return;
   const dt = Math.min(0.1, (ts - lastFrame) / 1000 || 0.016);
   lastFrame = ts;
+  lastDraw = ts;
 
   
   if (state.variant === 'cycle') {
@@ -1644,15 +1649,33 @@ function frame(ts) {
     simAcc = 0;
   }
 
+  const t0 = PERF_ON ? performance.now() : 0;
   drawRWR(ts);
-  drawScope(dt);
+  scopeFrame++;
+  if (scopeFrame % 2 === 0) drawScope(dt * 2);   
   AudioEngine.tick(ts / 1000);
-
-  requestAnimationFrame(frame);
+  if (PERF_ON) {
+    const d = performance.now() - t0;
+    if (perf.prev) perf.total += ts - perf.prev;
+    perf.prev = ts;
+    perf.n++; perf.draw += d;
+    if (d > perf.worst) perf.worst = d;
+    if (perf.n >= 180) writePerf();
+  }
 }
 
 
 function bindUI() {
+  
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      AudioEngine.suspend();
+    } else {
+      AudioEngine.resume();
+      lastDraw = 0;
+    }
+  });
+
   document.querySelectorAll('[data-variant]').forEach(btn => {
     btn.addEventListener('click', () => selectVariant(btn.dataset.variant));
   });

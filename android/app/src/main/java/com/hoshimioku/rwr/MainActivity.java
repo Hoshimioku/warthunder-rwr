@@ -27,6 +27,10 @@ public class MainActivity extends Activity {
             getWindow().setStatusBarColor(Color.BLACK);
             getWindow().setNavigationBarColor(Color.BLACK);
         }
+        // 页面只按 30 FPS 渲染；把窗口首选刷新率压到 60Hz，降低高刷屏的合成开销与发热
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.preferredRefreshRate = 60f;
+        getWindow().setAttributes(lp);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#030604"));
@@ -43,11 +47,31 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient());
         setContentView(web);
         hideSystemUi();
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onPause() {
+        // 后台/锁屏时暂停 WebView 的 JS 计时器与渲染，避免继续耗电发热
+        if (web != null) {
+            web.onPause();
+            web.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            web.resumeTimers();
+            web.onResume();
+        }
     }
 
     private void hideSystemUi() {

@@ -30,14 +30,14 @@ APK 输出在 `dist/RWR-debug.apk`。
 
 ## URL 参数（调试/演示）
 
-`?v=standard|spo15|spo10|spo2|tornado|cycle` · `?demo=search|lock|launch` · `?freeze=1` · `?selftest=1`（无头自检，结果写入隐藏 `<pre>`）
+`?v=standard|spo15|spo10|spo2|tornado|cycle` · `?demo=search|lock|launch` · `?freeze=1` · `?selftest=1`（无头自检）· `?perf=1`（采样 180 帧，把帧率/绘制耗时写入隐藏 `#perf-result`）
 
 ## Android 版本
 
 - 目录：`android/`，包名 `com.hoshimioku.rwr`，minSdk 26（Android 8.0+）/ targetSdk 33。
 - 单 Activity 全屏 WebView（沉浸式、保持亮屏、允许音频自动播放），加载 `assets/index.html`（即网页版单文件）。
 - 构建环境：JDK 11+、Android SDK Platform 33、Build-Tools 33.0.2。
-- **已构建 APK**：[RWR-debug.apk](https://github.com/Hoshimioku/warthunder-rwr/releases/download/v1.0-debug/RWR-debug.apk)（33,657 bytes，debug 签名，可直接 `adb install`；SHA256 `20020563D1A34CB1E18D00914BA2AFB977B4AC6CF1BBEBAD2771E9DE630A5815`）
+- **已构建 APK**：[RWR-debug.apk](https://github.com/Hoshimioku/warthunder-rwr/releases/download/v1.1-debug/RWR-debug.apk)（34,093 bytes，v1.1，debug 签名，可直接 `adb install`；SHA256 `BB89E238FF8AD2C61110877CBAC42160F320A18CFB962E8CB5242A8461779448`）
 
 ### 构建 APK
 
@@ -57,6 +57,15 @@ powershell -ExecutionPolicy Bypass -File build_apk.ps1
 
 > 国内网络如果 gradlew 下载 Gradle 很慢，可把 android/gradle/wrapper/gradle-wrapper.properties 里的
 > distributionUrl 临时换成 https://mirrors.cloud.tencent.com/gradle/gradle-7.6.4-bin.zip。
+
+### 性能与发热
+
+- 页面固定 **30 FPS** 渲染（120 Hz 高刷屏上 rAF 仍每秒触发 120 次，现在只真正画 30 帧）；画布 DPR 上限 1.5。
+- 已移除每帧开销大的视觉特效：Canvas 三层 `drop-shadow`、全屏 `mix-blend-mode` 扫描线、`feTurbulence` 动态颗粒、`backdrop-filter`、扫描线扫掠动画。扫描线改为 CRT 区域内的静态叠加层。
+- 示波器降到 15 FPS；频谱/时域数组复用，不再每帧创建 64 个渐变。
+- 切后台/锁屏时挂起 Web Audio 并暂停 WebView 计时器；Android 侧把窗口首选刷新率压到 60 Hz。
+- 实测（headless Chrome，6 秒采样，仅 CPU）：优化前 Task 1.02 s / Script 0.28 s，优化后 Task 0.29 s / Script 0.06 s（CPU 时间约 -72%）。
+- 注意：应用为保持画面常亮使用了 `FLAG_KEEP_SCREEN_ON`；长时间亮屏本身就会发热，不看时按电源键或切后台即可暂停渲染与音频。
 
 ### 安装
 

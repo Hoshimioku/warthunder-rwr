@@ -39,32 +39,17 @@ body::after{
   -webkit-mask-image:radial-gradient(circle at 50% 38%,#000 0%,transparent 76%);
   mask-image:radial-gradient(circle at 50% 38%,#000 0%,transparent 76%);
 }
-/* 胶片颗粒 */
-.grain{
-  position:fixed;inset:-50%;z-index:60;pointer-events:none;opacity:.03;
-  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
-  animation:grainShift 1.2s steps(3) infinite;
-}
-@keyframes grainShift{0%{transform:translate(0,0)}33%{transform:translate(-2%,1%)}66%{transform:translate(1%,-2%)}100%{transform:translate(0,0)}}
 /* 扫描线 */
 .scanlines{
-  position:fixed;inset:0;z-index:61;pointer-events:none;opacity:.2;
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,.18) 2px,rgba(0,0,0,.18) 4px);
-  mix-blend-mode:multiply;
+  position:absolute;inset:0;pointer-events:none;border-radius:10px;opacity:.16;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0px,rgba(0,0,0,0) 2px,rgba(0,0,0,.22) 2px,rgba(0,0,0,.22) 4px);
 }
-.scanlines::after{
-  content:"";position:absolute;left:0;right:0;height:120px;
-  background:linear-gradient(180deg,transparent,rgba(70,255,110,.035),transparent);
-  animation:sweep 7.5s linear infinite;
-}
-@keyframes sweep{0%{top:-140px}100%{top:100%}}
 
 /* ---------- 顶栏 ---------- */
 .topbar{
   position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:24px;
   padding:16px 30px 14px;border-bottom:1px solid var(--green-line);
   background:linear-gradient(180deg,rgba(5,13,8,.92),rgba(5,13,8,.38));
-  backdrop-filter:blur(7px);
 }
 .brand{display:flex;align-items:center;gap:16px;min-width:0}
 .logo{
@@ -121,10 +106,6 @@ main{
 .crt{position:relative;width:min(100%,730px);margin:4px auto 0}
 #rwr{
   display:block;width:100%;height:auto;
-  filter:
-    drop-shadow(0 0 .8px rgba(70,255,110,.6))
-    drop-shadow(0 0 4px rgba(70,255,110,.26))
-    drop-shadow(0 0 13px rgba(70,255,110,.10));
 }
 .crt-glass{
   position:absolute;inset:0;pointer-events:none;border-radius:10px;
