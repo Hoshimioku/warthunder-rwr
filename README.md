@@ -13,9 +13,9 @@ APK 输出在 `dist/RWR-debug.apk`。
 ## 界面功能
 
 - **5 种 RWR 界面 + 轮换**（按钮或键盘 1-6）：
-  - 标准 RWR：精确方位、方位楔形、锁定虚线、2×3 威胁频道、菱形 A
+  - 标准 RWR：精确方位、方位楔形、锁定虚线、2×3 威胁频道
   - SPO-15：前半球细分，保留 2×3 频道
-  - SPO-10：四扇区，只显示粗方位；锁定/制导统一显示“敌跟踪”
+  - SPO-10：四扇区，只显示粗方位；未受照射时不显示绿色与波源符号，仅受照射扇区高亮；扇区亮带覆盖 >90°，相邻扇区同时受照时在正向边界叠加出更亮窄带（不是单独的分隔带）；锁定/制导统一显示“敌跟踪”
   - SPO-2：仅后半球告警、无锁定提示（无参考图，按文字描述扩展）
   - 狂风 IDS：数字化，型号代码文本标注，距离越近越靠中心
   - 轮换演示：每 6 秒切换
@@ -37,7 +37,7 @@ APK 输出在 `dist/RWR-debug.apk`。
 - 目录：`android/`，包名 `com.hoshimioku.rwr`，minSdk 26（Android 8.0+）/ targetSdk 33。
 - 单 Activity 全屏 WebView（沉浸式、保持亮屏、允许音频自动播放），加载 `assets/index.html`（即网页版单文件）。
 - 构建环境：JDK 11+、Android SDK Platform 33、Build-Tools 33.0.2。
-- **已构建 APK**：[RWR-debug.apk](https://github.com/Hoshimioku/warthunder-rwr/releases/download/v1.1-debug/RWR-debug.apk)（34,093 bytes，v1.1，debug 签名，可直接 `adb install`；SHA256 `BB89E238FF8AD2C61110877CBAC42160F320A18CFB962E8CB5242A8461779448`）
+- **已构建 APK**：[RWR-debug.apk](https://github.com/Hoshimioku/warthunder-rwr/releases/download/v1.2-debug/RWR-debug.apk)（33,857 bytes，v1.2，debug 签名，可直接 `adb install`；SHA256 `79B6BC388D864F39A2237F0144F931B44BB9E828FD22473AD12CD2B188AEC8BE`）
 
 ### 构建 APK
 

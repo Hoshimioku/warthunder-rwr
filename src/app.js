@@ -167,6 +167,16 @@ function makeThreat(overrides = {}) {
   }, overrides);
 }
 
+function applyDemo(kind) {
+  const status = kind === 'launch' ? 'launch' : kind === 'lock' ? 'track' : 'search';
+  state.threats = [
+    makeThreat({ bearing: 35, status, strength: 0.9 }),
+    makeThreat({ bearing: 215, status: 'search', strength: 0.7 })
+  ];
+  state.dirty = true;
+  onThreatsChanged(true);
+}
+
 function randomizeThreats(count) {
   const n = count || randInt(2, 4);
   const next = [];
@@ -257,7 +267,7 @@ function dashedLine(x1, y1, x2, y2, dash, width, color) {
 
 /* 飞机图标：18 点对称轮廓（单位 = 内圈半径 0.33R），来自参考图逐点测量 */
 const ICON = [[0, -0.86], [0.24, -0.36], [0.83, 0.05], [0.83, 0.42], [0.24, 0.15],
-  [0.24, 0.48], [0.51, 0.67], [0.51, 0.80], [0.40, 0.87], [0.07, 0.80],
+  [0.24, 0.48], [0.51, 0.67], [0.51, 0.80], [0.40, 0.87], [0.00, 0.80],
   [-0.40, 0.87], [-0.51, 0.80], [-0.51, 0.67], [-0.24, 0.48], [-0.24, 0.15],
   [-0.83, 0.42], [-0.83, 0.05], [-0.24, -0.36]];
 function drawPlane(k, color, width) {
@@ -381,28 +391,6 @@ function drawChannelLabels(levels, gate) {
   ctx.restore();
 }
 
-/* 左下角菱形 A（白色底 + 深色描边，仅标准 RWR 有） */
-function drawDiamondA() {
-  const x = CX - R * 0.99, y = CY + R * 1.06;
-  const diag = R * 0.19, side = diag / Math.SQRT2;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(Math.PI / 4);
-  ctx.fillStyle = '#e4eae5';
-  ctx.fillRect(-side / 2, -side / 2, side, side);
-  ctx.strokeStyle = '#38443a';
-  ctx.lineWidth = R * 0.012;
-  ctx.strokeRect(-side / 2, -side / 2, side, side);
-  ctx.restore();
-  ctx.save();
-  ctx.fillStyle = '#1c211d';
-  ctx.font = `700 ${R * 0.13}px Bahnschrift,"Microsoft YaHei",sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('A', x, y + 1);
-  ctx.restore();
-}
-
 /* 扫描/跟踪/发射视觉状态（方波门控更像仪表报警） */
 function statusVisual() {
   const sev = severity();
@@ -452,7 +440,6 @@ function drawStandard() {
 
   drawRingBase();
   drawCenter();
-  drawDiamondA();
   drawChannelLabels(channelLevels(), v.blink6);
 
   if (v.sev === 3) drawStatusBox('敌导弹', { alpha: v.blink6, textColor: '#ffffff' });
@@ -505,65 +492,47 @@ function drawSpo15() {
 
 function drawSpo10() {
   const v = statusVisual();
-  // 整圈淡染带 0.66R–0.97R（叠加混合）
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.beginPath();
-  ctx.arc(CX, CY, R * 0.97, 0, TAU);
-  ctx.arc(CX, CY, R * 0.66, 0, TAU, true);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(60,255,90,.28)';
-  ctx.fill();
-  ctx.restore();
 
-  // 4 条对角虚线：0.335R → 0.55R（把中心接到 4 个天线/雷达波符号）
-  for (const b of [45, 135, 225, 315]) {
-    const [x1, y1] = polar(R * 0.335, b);
-    const [x2, y2] = polar(R * 0.55, b);
+  // 4 个天线在 45/135/225/315；扇区亮带以对角线为中心、覆盖 99.5°（>90°），
+  // 相邻扇区在 0/90/180/270 处自然重叠。正向的亮带不是单独画的分隔带，
+  // 而是两个相邻扇区同时受照时叠加变亮的结果；只有一个扇区时不会出现亮带。
+  const HALF = 49.75;
+  const lit = [false, false, false, false];
+  const flash = [0, 0, 0, 0];
+  const angDist = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  for (const t of visibleThreats()) {
+    const b = norm360(t.bearing);
+    const f = t.status === 'launch' ? v.blink6
+      : t.status === 'track' ? 0.82 + 0.18 * v.blink6
+        : 1;
+    for (let i = 0; i < 4; i++) {
+      const centerDeg = 45 + i * 90;
+      if (angDist(b, centerDeg) <= HALF) {
+        lit[i] = true;
+        flash[i] = Math.max(flash[i], f);
+      }
+    }
+  }
+
+  for (let i = 0; i < 4; i++) {
+    if (!lit[i]) continue;
+    const centerDeg = (45 + i * 90) % 360;
+    const a = flash[i];
+    // 扇区亮带（99.5°，相邻扇区在正向边界处重叠叠加）
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    annularSector(R * 0.66, R * 0.97, centerDeg, HALF, `rgba(60,255,90,${0.40 * a})`);
+    ctx.restore();
+    // 中心 → 天线虚线 + 天线处波源符号
+    const [x1, y1] = polar(R * 0.335, centerDeg);
+    const [x2, y2] = polar(R * 0.55, centerDeg);
     ctx.save();
     ctx.setLineDash([R * 0.055, R * 0.019]);
     ctx.lineWidth = R * 0.018;
-    ctx.strokeStyle = 'rgba(70,255,110,.55)';
+    ctx.strokeStyle = `rgba(70,255,110,${0.85 * a})`;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.restore();
-  }
-
-  // 4 个固定雷达波符号（位于对角线上，代表 4 个天线；符号圆心约 0.90R）
-  for (const b of [45, 135, 225, 315]) {
-    drawThreatArcs(b, 0.62);
-  }
-
-  // 扇区语义：4 个天线在 45/135/225/315，扇区以对角线为中心、边界在 0/90/180/270
-  // 威胁落入扇区 → 整个 90° 象限环带高亮；靠近边界（正前/后/左/右）时同时点亮相邻两扇区
-  const sectorAlpha = [0, 0, 0, 0];
-  for (const t of visibleThreats()) {
-    const b = norm360(t.bearing);
-    const s = Math.floor(((b + 45) % 360) / 90);
-    const lv = t.status === 'launch' ? 3 : t.status === 'track' ? 2 : 1;
-    const amt = (lv === 3 ? 0.30 : lv === 2 ? 0.28 : 0.16) * (lv >= 2 ? (0.75 + 0.25 * v.blink6) : 1);
-    sectorAlpha[s] = Math.max(sectorAlpha[s], amt);
-    // 距边界 12° 内 → 相邻扇区也点亮（对应“正前方同时点亮两个前扇区”）
-    const dEdge = Math.min((b % 90), 90 - (b % 90));
-    if (dEdge < 12) {
-      const s2 = Math.floor(((b + 45 + 90) % 360) / 90);
-      sectorAlpha[s2] = Math.max(sectorAlpha[s2], amt * 0.8);
-    }
-  }
-  for (let i = 0; i < 4; i++) {
-    if (sectorAlpha[i] <= 0) continue;
-    const centerDeg = 45 + i * 90;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    annularSector(R * 0.66, R * 0.97, centerDeg, 45, `rgba(60,255,90,${sectorAlpha[i]})`);
-    ctx.restore();
-  }
-
-  // 4 条正向窄亮带（扇区分隔标记，常亮，半宽 4.75°，0.66→0.985R）
-  for (const b of [0, 90, 180, 270]) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    annularSector(R * 0.66, R * 0.985, b, 4.75, 'rgba(60,255,90,.52)');
-    ctx.restore();
+    drawThreatArcs(centerDeg, a);
   }
 
   drawRingBase();
